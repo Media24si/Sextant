@@ -242,7 +242,7 @@ it('shows a token once and keeps only its last four characters', function () {
         ->assertDontSee($token);
 });
 
-it('attaches the versions monitor once the endpoint and a token are set', function () {
+it('attaches the versions and disk monitors once the endpoint and a token are set', function () {
     Queue::fake();
     $server = Server::factory()->create();
 
@@ -255,7 +255,7 @@ it('attaches the versions monitor once the endpoint and a token are set', functi
         'addresses' => [['ip' => '192.0.2.50', 'is_primary' => true]],
     ])->assertSessionHasNoErrors();
 
-    expect($server->monitors()->pluck('checker')->all())->toBe(['server.versions']);
+    expect($server->monitors()->orderBy('id')->pluck('checker')->all())->toBe(['server.versions', 'server.disk']);
 });
 
 it('serves the collector unchanged and versions.php with the hash, never the token', function () {

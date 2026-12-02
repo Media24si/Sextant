@@ -2,7 +2,8 @@
 #
 # Sextant versions collector (SPEC §11.3).
 #
-# Reads the versions of the OS, kernel, nginx, PHP, MySQL and OpenSSL and
+# Reads the versions of the OS, kernel, nginx, PHP, MySQL and OpenSSL, plus
+# basic machine facts (memory, filesystems, boot time, reboot required), and
 # writes them to /var/lib/sextant/versions.json, which the server's
 # versions.php hands to Sextant. Needs bash and coreutils only (no jq).
 # Missing software is written as null; the script never fails because a
@@ -22,11 +23,12 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Bump when this script or versions.php.stub changes; servers that report an
 # older number show "Collector outdated" in Sextant (SPEC §11.8).
-SEXTANT_COLLECTOR_VERSION=5
+SEXTANT_COLLECTOR_VERSION=6
 
 # Where versions.json goes; versions.php reads it from here. The file is
 # readable by everyone (0644), so versions.php works whichever user its
-# PHP-FPM pool runs as. It holds only software versions.
+# PHP-FPM pool runs as. It holds only software versions and machine facts
+# that any local user can read anyway (free, df, uptime).
 SEXTANT_DIR="${SEXTANT_DIR:-/var/lib/sextant}"
 SEXTANT_FILE="${SEXTANT_DIR}/versions.json"
 
@@ -195,6 +197,128 @@ openssl_json() {
     version_object "$version" "$(package_version openssl)"
 }
 
+# A non-negative integer, or null.
+json_int() {
+    if [[ "$1" =~ ^[0-9]+$ ]]; then
+        printf '%s' "$1"
+    else
+        printf 'null'
+    fi
+}
+
+# Total and available memory from /proc/meminfo, in bytes.
+memory_json() {
+    local key value total="" available=""
+
+    if [ -r /proc/meminfo ]; then
+        while read -r key value _; do
+            case "$key" in
+                MemTotal:) total="$value" ;;
+                MemAvailable:) available="$value" ;;
+            esac
+        done </proc/meminfo
+    fi
+
+    if [[ ! "$total" =~ ^[0-9]+$ ]]; then
+        printf 'null'
+        return
+    fi
+
+    if [[ "$available" =~ ^[0-9]+$ ]]; then
+        available=$((available * 1024))
+    fi
+
+    printf '{ "total_bytes": %s, "available_bytes": %s }' "$((total * 1024))" "$(json_int "$available")"
+}
+
+# Every real filesystem (no tmpfs, overlay, snaps, …), once per device so
+# bind mounts don't repeat it, at most 30. GNU df; a hung network mount
+# can't stall the run for longer than the timeout.
+filesystems_json() {
+    local source fstype size used avail itotal iused target entries="" seen=" " count=0
+
+    if ! command -v df >/dev/null 2>&1; then
+        printf 'null'
+        return
+    fi
+
+    while read -r source fstype size used avail itotal iused target; do
+        [[ "$size" =~ ^[0-9]+$ ]] || continue
+        [ "$size" -gt 0 ] || continue
+        [ -n "$target" ] || continue
+        [[ "$seen" != *" ${source} "* ]] || continue
+        seen+="${source} "
+
+        if [ "$count" -gt 0 ]; then
+            entries+=", "
+        fi
+
+        count=$((count + 1))
+        entries+="$(printf '{ "mount": %s, "device": %s, "type": %s, "size_bytes": %s, "used_bytes": %s, "available_bytes": %s, "inodes_total": %s, "inodes_used": %s }' \
+            "$(json_string "$target")" "$(json_string "$source")" "$(json_string "$fstype")" \
+            "$(json_int "$size")" "$(json_int "$used")" "$(json_int "$avail")" "$(json_int "$itotal")" "$(json_int "$iused")")"
+
+        [ "$count" -lt 30 ] || break
+    done < <(timeout 30 df -B1 --output=source,fstype,size,used,avail,itotal,iused,target \
+        -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs -x nsfs -x fuse.lxcfs -x ramfs 2>/dev/null || true)
+
+    printf '[%s]' "$entries"
+}
+
+# When the machine booted, from btime in /proc/stat.
+boot_json() {
+    local key value btime=""
+
+    if [ -r /proc/stat ]; then
+        while read -r key value _; do
+            if [ "$key" = "btime" ]; then
+                btime="$value"
+                break
+            fi
+        done </proc/stat
+    fi
+
+    if [[ ! "$btime" =~ ^[0-9]+$ ]]; then
+        printf 'null'
+        return
+    fi
+
+    printf '{ "booted_at": %s }' "$(json_string "$(date -u -d "@${btime}" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)")"
+}
+
+# Debian and Ubuntu's /var/run/reboot-required, with the packages that asked
+# for it (at most 50). null on systems without dpkg, which don't write it.
+reboot_required_json() {
+    local flag=/var/run/reboot-required packages_file=/var/run/reboot-required.pkgs since package packages="" first=1
+
+    if ! command -v dpkg-query >/dev/null 2>&1; then
+        printf 'null'
+        return
+    fi
+
+    if [ ! -e "$flag" ]; then
+        printf '{ "required": false, "since": null, "packages": [] }'
+        return
+    fi
+
+    since="$(date -u -r "$flag" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)"
+
+    if [ -r "$packages_file" ]; then
+        while read -r package; do
+            [ -n "$package" ] || continue
+
+            if [ "$first" -eq 0 ]; then
+                packages+=", "
+            fi
+
+            first=0
+            packages+="$(json_string "$package")"
+        done < <(sort -u "$packages_file" 2>/dev/null | head -n 50)
+    fi
+
+    printf '{ "required": true, "since": %s, "packages": [%s] }' "$(json_string "$since")" "$packages"
+}
+
 main() {
     local temp
 
@@ -213,7 +337,11 @@ main() {
         printf '  "nginx": %s,\n' "$(nginx_json)"
         printf '  "php": %s,\n' "$(php_json)"
         printf '  "mysql": %s,\n' "$(mysql_json)"
-        printf '  "openssl": %s\n' "$(openssl_json)"
+        printf '  "openssl": %s,\n' "$(openssl_json)"
+        printf '  "memory": %s,\n' "$(memory_json)"
+        printf '  "filesystems": %s,\n' "$(filesystems_json)"
+        printf '  "boot": %s,\n' "$(boot_json)"
+        printf '  "reboot_required": %s\n' "$(reboot_required_json)"
         printf '}\n'
     } >"$temp"
 

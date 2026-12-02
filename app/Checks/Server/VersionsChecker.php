@@ -6,8 +6,10 @@ use App\Checks\Arguments;
 use App\Checks\CheckCouldNotRun;
 use App\Checks\CheckResult;
 use App\Checks\ServerChecker;
+use App\Models\Monitor;
 use App\Models\Server;
 use App\Models\ServerSoftware;
+use App\Monitoring\MonitorClaimer;
 use App\Net\VersionsClient;
 use App\Support\Duration;
 use App\Versions\MinimumVersions;
@@ -24,6 +26,7 @@ class VersionsChecker extends ServerChecker
         private VersionsClient $client,
         private VersionsRecorder $recorder,
         private MinimumVersions $minimums,
+        private MonitorClaimer $claimer,
     ) {}
 
     public static function name(): string
@@ -45,6 +48,11 @@ class VersionsChecker extends ServerChecker
         }
 
         $this->recorder->record($server, $file, now());
+
+        if ($file->machine !== null) {
+            $server->monitors()->where('checker', 'server.disk')->where('enabled', true)->get()
+                ->each(fn (Monitor $monitor): bool => $this->claimer->claimNow($monitor));
+        }
 
         $rows = ServerSoftware::query()->where('server_id', $server->id)->get();
         $below = $this->minimums->below($rows);

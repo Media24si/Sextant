@@ -39,7 +39,11 @@ it('writes a valid versions file on', function (string $image) {
     $software = array_map(fn ($reading) => $reading->software, $file->readings);
 
     expect($software)->toContain(Software::Os, Software::Kernel, Software::Openssl)
-        ->and($file->generatedAt->diffInMinutes(now(), true))->toBeLessThan(10);
+        ->and($file->generatedAt->diffInMinutes(now(), true))->toBeLessThan(10)
+        ->and($file->machine->memoryTotalBytes)->toBeGreaterThan(0)
+        ->and($file->machine->bootedAt)->not->toBeNull()
+        ->and($file->machine->filesystems)->toBeArray()
+        ->and($file->machine->rebootRequired)->toBeFalse();
 })->with(['ubuntu:24.04', 'debian:12'])->group('live');
 
 it('finds nginx in /usr/sbin under cron\'s minimal PATH on', function (string $image) {

@@ -12,7 +12,10 @@ class ServerObserver extends InventoryObserver
 {
     protected function excluded(): array
     {
-        return ['os_reported', 'collector_version', 'versions_token', 'versions_token_last4'];
+        return [
+            'os_reported', 'collector_version', 'versions_token', 'versions_token_last4',
+            'memory_bytes', 'memory_available_bytes', 'booted_at', 'reboot_required', 'reboot_required_since', 'reboot_required_packages', 'machine_read_at',
+        ];
     }
 
     public function created(Server $server): void
@@ -26,9 +29,10 @@ class ServerObserver extends InventoryObserver
             $this->record('server.versions_token_rotated', $server, "{$server->name}: versions token rotated");
         }
 
-        // The versions monitor joins once the endpoint and a token are set (§4.4).
+        // The versions and disk monitors join once the endpoint and a token are set (§4.4).
         if ($server->wasChanged(['versions_url', 'versions_token'])) {
             app(DefaultMonitors::class)->attach($server, onlyChecker: 'server.versions');
+            app(DefaultMonitors::class)->attach($server, onlyChecker: 'server.disk');
         }
 
         $changes = $this->changes($server);

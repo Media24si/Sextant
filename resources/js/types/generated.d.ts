@@ -224,6 +224,15 @@ addresses: App.Data.ServerAddressData[],
 backup_locations: string[],
 deleted: boolean,
 };
+export type ServerFilesystemData = {
+mount: string,
+type: string | null,
+size_bytes: number,
+used_bytes: number,
+available_bytes: number,
+used_percent: number,
+inodes_used_percent: number | null,
+};
 export type ServerFormData = {
 id: number | null,
 name: string,
@@ -239,6 +248,19 @@ backup_location_ids: number[],
 versions_url: string | null,
 versions_token_masked: string | null,
 os_reported: string | null,
+};
+export type ServerMachinePanelData = {
+read_at: string | null,
+memory_bytes: number | null,
+memory_available_bytes: number | null,
+booted_at: string | null,
+reboot_required: boolean | null,
+reboot_required_since: string | null,
+reboot_required_packages: string[],
+filesystems: App.Data.ServerFilesystemData[],
+warning_percent: number,
+error_percent: number,
+collector_too_old: boolean,
 };
 export type ServerRowData = {
 id: number,

@@ -13,6 +13,9 @@ use Illuminate\Container\Attributes\Scoped;
 #[Scoped]
 class CollectorKit
 {
+    /** The first collector that reports memory, filesystems and boot time (SPEC §11.3). */
+    public const MACHINE_FACTS_SINCE = 6;
+
     private ?int $version = null;
 
     /** The collector script, the same for every server. */

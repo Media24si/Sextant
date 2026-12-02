@@ -35,6 +35,13 @@ use Illuminate\Support\Carbon;
  * @property int|null $os_choice_id
  * @property string|null $os_reported
  * @property int|null $collector_version
+ * @property int|null $memory_bytes
+ * @property int|null $memory_available_bytes
+ * @property Carbon|null $booted_at
+ * @property bool|null $reboot_required
+ * @property Carbon|null $reboot_required_since
+ * @property list<string>|null $reboot_required_packages
+ * @property Carbon|null $machine_read_at
  * @property string|null $notes
  * @property string|null $versions_url
  * @property string|null $versions_token
@@ -63,6 +70,13 @@ class Server extends Model implements Monitorable
         return [
             'versions_token' => 'encrypted',
             'collector_version' => 'integer',
+            'memory_bytes' => 'integer',
+            'memory_available_bytes' => 'integer',
+            'booted_at' => 'datetime',
+            'reboot_required' => 'boolean',
+            'reboot_required_since' => 'datetime',
+            'reboot_required_packages' => 'array',
+            'machine_read_at' => 'datetime',
             'status' => Status::class,
             'status_changed_at' => 'datetime',
         ];
@@ -103,6 +117,16 @@ class Server extends Model implements Monitorable
     public function software(): HasMany
     {
         return $this->hasMany(ServerSoftware::class)->orderBy('software')->orderByDesc('branch');
+    }
+
+    /**
+     * Filesystems at the last machine reading, root first (SPEC §3.14).
+     *
+     * @return HasMany<ServerFilesystem, $this>
+     */
+    public function filesystems(): HasMany
+    {
+        return $this->hasMany(ServerFilesystem::class)->orderBy('mount');
     }
 
     /**

@@ -10,6 +10,7 @@ import ActivityList from '@/components/app/ActivityList.vue';
 import BlastRadius from '@/components/app/BlastRadius.vue';
 import IncidentList from '@/components/app/IncidentList.vue';
 import MonitorList from '@/components/app/MonitorList.vue';
+import ServerMachinePanel from '@/components/app/ServerMachinePanel.vue';
 import ServerVersionsPanel from '@/components/app/ServerVersionsPanel.vue';
 import MuteDialog from '@/components/app/MuteDialog.vue';
 import MuteController from '@/actions/App/Http/Controllers/MuteController';
@@ -21,6 +22,7 @@ import ServingPath from '@/components/app/ServingPath.vue';
 import StatusBadge from '@/components/app/StatusBadge.vue';
 import StatusDot from '@/components/app/StatusDot.vue';
 import { Button } from '@/components/ui/button';
+import { formatBytes } from '@/lib/bytes';
 import { statusLabels } from '@/lib/status';
 
 const props = defineProps<{
@@ -34,15 +36,28 @@ const props = defineProps<{
     checker_options: App.Data.Monitors.CheckerOptionData[];
     incidents: App.Data.Incidents.IncidentRowData[];
     versions: App.Data.ServerVersionsPanelData;
+    machine: App.Data.ServerMachinePanelData;
     radius: App.Data.BlastRadiusData;
 }>();
 
 // Results arrive while the page is open (SPEC §13.7).
 usePoll(10_000, {
-    only: ['monitors', 'incidents', 'activity', 'server', 'versions'],
+    only: [
+        'monitors',
+        'incidents',
+        'activity',
+        'server',
+        'versions',
+        'machine',
+    ],
 });
 
 const muting = ref(false);
+
+/** The root filesystem's size goes in the header, next to the memory. */
+const rootFilesystem = computed(() =>
+    props.machine.filesystems.find((filesystem) => filesystem.mount === '/'),
+);
 
 /** The earliest mute among this page's monitors, when every one is muted. */
 const mutedUntil = computed(() => {
@@ -155,6 +170,12 @@ function restore(): void {
                         >Provider: {{ server.provider }}</span
                     >
                     <span v-if="server.os">{{ server.os }}</span>
+                    <span v-if="machine.memory_bytes !== null"
+                        >{{ formatBytes(machine.memory_bytes) }} RAM</span
+                    >
+                    <span v-if="rootFilesystem"
+                        >{{ formatBytes(rootFilesystem.size_bytes) }} disk</span
+                    >
                 </p>
                 <div class="flex flex-wrap items-center gap-2 text-sm">
                     <span class="text-muted-foreground">Backups stored on</span>
@@ -449,6 +470,12 @@ function restore(): void {
             </div>
             <div class="flex min-w-0 flex-col gap-6">
                 <ServerVersionsPanel :server-id="server.id" :panel="versions" />
+
+                <ServerMachinePanel
+                    v-if="machine.read_at || machine.collector_too_old"
+                    :server-id="server.id"
+                    :panel="machine"
+                />
 
                 <MonitorList
                     :monitors="monitors"

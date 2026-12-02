@@ -159,7 +159,7 @@ All thresholds are defaults and can be changed per monitor.
 
 ## Not in v1
 
-- Server metrics: CPU, disk, memory, services, containers (v1 reads only software versions)
+- Server metrics: CPU, services, containers, and history of any metric (v1 reads software versions plus the current memory, disks, boot time and reboot-required flag, and warns when a disk fills up)
 - Checking that backups actually run (v1 records only where they are stored)
 - Automatic matching of software or package versions against CVE databases (v1 has manual minimum versions)
 - Checking from more than one location
@@ -229,6 +229,7 @@ All thresholds are defaults and can be changed per monitor.
 | 17 | Interface stack | Laravel + Inertia + Vue 3 + TypeScript + shadcn-vue for everything; no Filament | 2026-11-20 |
 | 18 | Database | MySQL 9.7 LTS (already in use); no switch to PostgreSQL | 2026-11-20 |
 | 19 | One app, many hostnames | An application groups sites; each hostname stays a site with its own domain and checks. Import accepts nginx `server_name` lines. App-level checks stay after v1 | 2026-11-21 |
+| 20 | Server metrics in v1? | Only what an hourly collector reads cheaply: memory, filesystems, boot time and Debian's reboot-required flag (collector 6), current values only. `server.disk` warns at 85 % and errors at 95 % full. CPU, services, containers and history stay after v1 | 2026-12-02 |
 
 ## Open questions
 

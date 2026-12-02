@@ -139,6 +139,11 @@ There is no public registration. Admins create users; the first admin is created
 | `os_choice_id` | FK → choices, null, null on delete | The OS an admin set (§3.4) |
 | `os_reported` | varchar(150) null | System-maintained: `PRETTY_NAME` from the versions file |
 | `collector_version` | smallint unsigned null | System-maintained: `collector_version` from the versions file; null before version 2 (§11.8) |
+| `memory_bytes`, `memory_available_bytes` | bigint unsigned null | System-maintained machine facts from collector 6 (§11.3): `MemTotal`, `MemAvailable` |
+| `booted_at` | timestamp null | System-maintained: `btime` from `/proc/stat` |
+| `reboot_required` | bool null | System-maintained: Debian's `/var/run/reboot-required`; null on systems without dpkg |
+| `reboot_required_since`, `reboot_required_packages` | timestamp null, json null | System-maintained: the flag's mtime and `/var/run/reboot-required.pkgs`, while a reboot is required |
+| `machine_read_at` | timestamp null | System-maintained: the `generated_at` of the last file with machine facts |
 | `notes` | text null | |
 | `versions_url` | varchar(500) null | URL of the versions endpoint (§11): `https://`, or `http://` for a listener only Sextant can reach (§11.4) |
 | `versions_token` | text null | `encrypted` cast. Never sent to the browser |
@@ -352,6 +357,21 @@ The current versions of each server, written by `server.versions` (§11.5). Syst
 | `fetched_at` | timestamp | When Sextant fetched it |
 
 Unique `(server_id, software, branch)`. Software missing from a new reading is deleted (and recorded as removed, §8.4). Indexed `(software, branch, version)` for the overview and search.
+
+### 3.14a `server_filesystems`
+
+Each server's filesystems at the last reading with machine facts, written by `server.versions` (§11.5) and judged by `server.disk` (§9.11). System-maintained; current values only.
+
+| Column | Type | Notes |
+|---|---|---|
+| `server_id` | FK → servers, cascade | |
+| `mount` | varchar(255) | e.g. `/`, `/var/backups` |
+| `device`, `type` | varchar(100) null | e.g. `/dev/sda1`, `ext4` |
+| `size_bytes`, `used_bytes`, `available_bytes` | bigint unsigned | From `df -B1` |
+| `inodes_total`, `inodes_used` | bigint unsigned null | null when the filesystem has no fixed inode count (btrfs, vfat) |
+| `read_at` | timestamp | The collector's `generated_at` |
+
+Unique `(server_id, mount)`. Mounts missing from a new reading are deleted. Used % = used ÷ (used + available), as df's `Use%`: blocks reserved for root count as neither.
 
 ### 3.15 `minimum_versions`
 
@@ -1099,8 +1119,9 @@ See §11 for the collector and endpoint.
   1. `VersionsClient::fetch($server->versions_url, $server->versions_token)`.
   2. Validate the file (§11.3). Any HTTP error, timeout, 401, invalid JSON or unsupported schema → `CheckCouldNotRun` with a precise message (`Token rejected (401)`, `Endpoint timed out`, `Invalid versions file: …`).
   3. If `generated_at` is older than `sextant.versions.stale_hours` (26) → `CheckCouldNotRun("Collector last ran 3 days ago")`.
-  4. `VersionsRecorder` writes `server_software`, `servers.os_reported` and change-feed entries (§11.5).
+  4. `VersionsRecorder` writes `server_software`, `servers.os_reported`, machine facts and change-feed entries (§11.5).
   5. Compare with `minimum_versions` (§11.6).
+  6. A file with machine facts claims the server's enabled `server.disk` monitor now (§9.11).
 - **Results**: Warning listing every item below its minimum, e.g. `PHP 8.2.20 < 8.2.26; nginx 1.24.0 < 1.26.2`; OK `6 readings, all at or above minimum`.
 - **Data**: `read_at`, `below` (list of `{software, branch, version, min_version, cve_url}`), `counts`.
 - Unknown results keep the last stored versions, so the UI shows them with their age (GOAL §5).
@@ -1119,6 +1140,15 @@ See §11.9.
 - **Results**: Warning listing every package below its minimum, e.g. `laravel/framework v12.9.1 < 12.13; axios 1.7.9 < 1.8.2`, and `GitHub token for media24 expires in 5 d` within `sextant.github.expiry_warning_days` (14) of expiry, because an expired token would leave every repository of the owner Unknown, which never notifies. OK `312 packages from composer.lock, package-lock.json, all at or above minimum`, or `No lock file in the root of main`.
 - **Data**: `read_at`, `lock_files`, `below` (same shape as §9.9), `counts`.
 - Unknown results keep the last stored packages.
+
+### 9.11 `server.disk` — Disk space
+
+Judges the filesystems `server.versions` stored (§3.14a); it never reads the server itself.
+
+- **Arguments**: `warning_percent` (85), `error_percent` (95), `ignore_mounts` (list, e.g. `/boot/efi`). `failures_before_incident: 1`, `successes_before_resolve: 1`, interval 1440, queue `checks`, `requires_network: false`, no severity cap. Default monitor of servers with `versions_url` and a token, attached with `server.versions`. `server.versions` claims it after every file with machine facts, so it follows that monitor's interval.
+- **Logic**: Unknown with no endpoint (`No versions endpoint configured`), no machine reading (`Collector too old to report disks: run the update command` below collector 6, else `No disk readings yet`), a reading older than `sextant.versions.stale_hours` (`Disks last read 3 d ago`), or no filesystems left after `ignore_mounts`. Otherwise each filesystem's space % and inode % is compared with the thresholds.
+- **Results**: Error when any is at or above `error_percent`, Warning at or above `warning_percent`, listing offenders fullest first: `/var/backups 97% full (17.5 GB free of 500 GB); / inodes 88% used`. OK `3 filesystems, fullest / at 62%`.
+- **Data**: `read_at`, `filesystems` (list of `{mount, used_percent, inodes_used_percent}`).
 
 ---
 
@@ -1258,7 +1288,7 @@ Requirements:
 
 - bash, no dependencies beyond coreutils; no `jq`. Runs as root from `/etc/cron.d/sextant` (hourly).
 - Never fails because a program is missing: missing software is `null`.
-- Writes atomically (temp file + `mv`) to `/var/lib/sextant/versions.json`, mode `0644` in a `0755` directory, so `versions.php` can read it whichever user the PHP-FPM pool runs as. The file holds only software versions, which any local user can read anyway; the token check in `versions.php` guards the HTTP side.
+- Writes atomically (temp file + `mv`) to `/var/lib/sextant/versions.json`, mode `0644` in a `0755` directory, so `versions.php` can read it whichever user the PHP-FPM pool runs as. The file holds only software versions and machine facts, which any local user can read anyway (`free`, `df`, `uptime`); the token check in `versions.php` guards the HTTP side.
 - Reads:
   - OS: `/etc/os-release` (`ID`, `VERSION_ID`, `PRETTY_NAME`).
   - Kernel: `uname -r` (running).
@@ -1267,6 +1297,7 @@ Requirements:
   - MySQL: `mysqld --version`.
   - OpenSSL: `openssl version`.
   - Package versions with `dpkg-query -W -f='${Version}'` when `dpkg-query` exists (`nginx`, `phpX.Y-cli`/`phpX.Y-fpm`, `mysql-server-core-*`, `openssl`).
+  - Machine facts (collector 6 and newer): memory from `/proc/meminfo`; filesystems from GNU `df -B1 --output=…` without `tmpfs`, `devtmpfs`, `overlay`, `squashfs`, `efivarfs`, `nsfs`, `fuse.lxcfs` and `ramfs`, once per device (bind mounts), at most 30, under a 30 s `timeout` so a hung network mount can't stall it; boot time from `btime` in `/proc/stat`; `/var/run/reboot-required` and its `.pkgs` (at most 50) when `dpkg-query` exists, else `null`.
 - Declares `SEXTANT_COLLECTOR_VERSION` near the top and writes it as `collector_version` (§11.8).
 - Checked with `shellcheck`.
 
@@ -1286,9 +1317,18 @@ Requirements:
     { "branch": "8.2", "version": "8.2.20", "cli": true, "fpm": true, "package": "8.2.20-1+ubuntu24.04.1" }
   ],
   "mysql": null,
-  "openssl": { "version": "3.0.13", "package": "3.0.13-0ubuntu3.4" }
+  "openssl": { "version": "3.0.13", "package": "3.0.13-0ubuntu3.4" },
+  "memory": { "total_bytes": 8323567616, "available_bytes": 5120000000 },
+  "filesystems": [
+    { "mount": "/", "device": "/dev/sda1", "type": "ext4", "size_bytes": 80530636800, "used_bytes": 41000000000,
+      "available_bytes": 35000000000, "inodes_total": 5000000, "inodes_used": 410000 }
+  ],
+  "boot": { "booted_at": "2026-11-28T03:12:44Z" },
+  "reboot_required": { "required": true, "since": "2026-12-01T06:25:10Z", "packages": ["linux-image-6.8.0-51-generic"] }
 }
 ```
+
+`memory`, `filesystems`, `boot` and `reboot_required` are missing before collector 6 and stay optional in schema 1. Sextant reads them leniently: a block that doesn't make sense is dropped, never the versions with it.
 
 ### 11.4 Endpoint and client
 
@@ -1322,6 +1362,7 @@ location = /.sextant/versions.php {
 - Upserts one `server_software` row per reading: `os` (version = `VERSION_ID`, details = `pretty_name`), `kernel`, `nginx`, `php` per branch, `mysql`, `openssl`.
 - Deletes rows for software no longer present.
 - Writes `servers.os_reported` and `servers.collector_version` quietly.
+- When the file has machine facts, writes them onto the server quietly and replaces its `server_filesystems` (§3.14a); a file without them leaves the last ones. A `booted_at` more than a minute later than the stored one records `server.rebooted` (`web02 rebooted`).
 - Records `detected` activities per change: `software.upgraded` / `downgraded` (by §11.6 comparison), `installed`, `removed`, `server.os_changed`. Example summary: `web02: nginx 1.24.0 → 1.26.2`.
 
 The first reading of a server records nothing in the feed.
@@ -1515,7 +1556,7 @@ Shared components in `resources/js/components/app`:
 |---|---|
 | **Dashboard** | Totals (servers, domains, sites, servers below minimum); Current issues (grouped, Acknowledge for admins, recovering and acknowledged markers); Recently resolved; Software vs minimum; Expiring in 60 days; Recent changes; footer with system health and pending count. Polls (§13.7) |
 | **Servers** | Status, name + hostname, primary IP, OS, sites served, backups ("None set" in orange), kernel, nginx, PHP (all branches), MySQL, OpenSSL (`VersionCell`). Filters: All, Problems, Below minimum, No backup location |
-| **Server page** | Header (status, hostname, all IPs, provider, OS, backup locations, actions); "How traffic reaches {server}" (sites grouped by front service or direct); Sites served (with paths); Software versions (installed, package, minimum, read time, Refresh, endpoint URL, masked token, downloads, install instructions, Test connection); Monitors; Incidents and changes (own and its sites') |
+| **Server page** | Header (status, hostname, all IPs, provider, OS, backup locations, actions); "How traffic reaches {server}" (sites grouped by front service or direct); Sites served (with paths); Software versions (installed, package, minimum, read time, Refresh, endpoint URL, masked token, downloads, install instructions, Test connection); Machine (memory, up since, reboot required with packages, one usage bar per filesystem coloured at the `server.disk` thresholds; the update command below collector 6), with RAM and root disk size in the header; Monitors; Incidents and changes (own and its sites') |
 | **Add / edit server** | Basics (name, hostname, provider, OS select from the `os` list); Backups stored on (checkboxes from `backup_location`); IP addresses (primary radio); Software versions setup (generate token, download two files, install commands, endpoint URL, Test connection; Windows note); Checks (what will be probed); summary panel |
 | **Domains** | Expandable rows: domain, subdomain count with failing/warning counts, expiry with days, registrar, status. Expanded: nameservers and each site with description, repo link, `ServingPath`, last result, status; "Add site on {domain}" link. Search filter; Expand/Collapse all |
 | **Domain page** | Registry data, monitors, sites, incidents, activity |

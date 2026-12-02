@@ -6,6 +6,7 @@ use App\Activity\ActivityRecorder;
 use App\Enums\ActivityCategory;
 use App\Enums\Software;
 use App\Models\Server;
+use App\Models\ServerFilesystem;
 use App\Models\ServerSoftware;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -14,10 +15,14 @@ use Illuminate\Support\Facades\DB;
  * Stores a server's readings (SPEC §11.5): one row per software and PHP
  * branch, removals deleted, `os_reported`, the matching OS choice and
  * `collector_version` written quietly, and a `detected` entry per change.
- * The first reading records nothing in the feed.
+ * The first reading records nothing in the feed. Machine facts (collector 6
+ * and newer) go on the server and into `server_filesystems`; files without
+ * them leave the last ones as they are.
  */
 class VersionsRecorder
 {
+    private const MACHINE_FIELDS = ['memory_bytes', 'memory_available_bytes', 'booted_at', 'reboot_required', 'reboot_required_since', 'reboot_required_packages', 'machine_read_at'];
+
     public function __construct(private OsChoiceMatcher $osChoiceMatcher) {}
 
     public function record(Server $server, VersionsFile $file, CarbonInterface $fetchedAt): void
@@ -67,10 +72,73 @@ class VersionsRecorder
                 $server->forceFill(['os_choice_id' => $this->osChoiceMatcher->forReading($os)->id]);
             }
 
-            if ($server->isDirty(['os_reported', 'collector_version', 'os_choice_id'])) {
+            if ($file->machine !== null) {
+                $this->recordMachine($server, $file->machine, $file);
+            }
+
+            if ($server->isDirty(['os_reported', 'collector_version', 'os_choice_id', ...self::MACHINE_FIELDS])) {
                 $server->saveQuietly();
             }
         });
+    }
+
+    /**
+     * Writes the facts onto the (not yet saved) server and replaces its
+     * filesystems. A boot time later than the stored one is a reboot.
+     */
+    private function recordMachine(Server $server, MachineFacts $machine, VersionsFile $file): void
+    {
+        $previousBoot = $server->booted_at;
+
+        $server->forceFill([
+            'memory_bytes' => $machine->memoryTotalBytes,
+            'memory_available_bytes' => $machine->memoryAvailableBytes,
+            'booted_at' => $machine->bootedAt,
+            'reboot_required' => $machine->rebootRequired,
+            'reboot_required_since' => $machine->rebootRequired === true ? $machine->rebootRequiredSince : null,
+            'reboot_required_packages' => $machine->rebootRequired === true ? $machine->rebootRequiredPackages : null,
+            'machine_read_at' => $file->generatedAt,
+        ]);
+
+        // btime wobbles by a second between reads; only a real boot counts.
+        if ($previousBoot !== null && $machine->bootedAt !== null && $machine->bootedAt->gt($previousBoot->copy()->addMinute())) {
+            ActivityRecorder::record(
+                ActivityCategory::Detected,
+                'server.rebooted',
+                $server,
+                "{$server->name} rebooted",
+                ['booted_at' => ['old' => $previousBoot->toIso8601String(), 'new' => $machine->bootedAt->toIso8601String()]],
+                userId: null,
+            );
+        }
+
+        if ($machine->filesystems === null) {
+            return;
+        }
+
+        $mounts = [];
+
+        foreach ($machine->filesystems as $filesystem) {
+            $mounts[] = $filesystem->mount;
+
+            ServerFilesystem::query()->updateOrCreate(
+                ['server_id' => $server->id, 'mount' => $filesystem->mount],
+                [
+                    'device' => $filesystem->device,
+                    'type' => $filesystem->type,
+                    'size_bytes' => $filesystem->sizeBytes,
+                    'used_bytes' => $filesystem->usedBytes,
+                    'available_bytes' => $filesystem->availableBytes,
+                    'inodes_total' => $filesystem->inodesTotal,
+                    'inodes_used' => $filesystem->inodesUsed,
+                    'read_at' => $file->generatedAt,
+                ],
+            );
+        }
+
+        ServerFilesystem::query()->where('server_id', $server->id)
+            ->when($mounts !== [], fn ($query) => $query->whereNotIn('mount', $mounts))
+            ->delete();
     }
 
     private function recordChange(Server $server, SoftwareReading $reading, ?ServerSoftware $row): void

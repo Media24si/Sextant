@@ -7,6 +7,7 @@ use App\Checks\Conditions\UsesHttps;
 use App\Checks\Domain\DomainExpirationChecker;
 use App\Checks\Domain\NameserversChecker;
 use App\Checks\Repository\PackagesChecker;
+use App\Checks\Server\DiskChecker;
 use App\Checks\Server\PingChecker;
 use App\Checks\Server\TcpChecker;
 use App\Checks\Server\VersionsChecker;
@@ -50,6 +51,16 @@ return [
             'successes_before_resolve' => 1,
             'max_severity' => 'warning',
             'arguments' => [],
+        ],
+
+        'server.disk' => [
+            'class' => DiskChecker::class,
+            'queue' => 'checks',
+            'interval' => 1440,              // the reading changes only when server.versions runs, which claims this one
+            'failures_before_incident' => 1, // deterministic: judges the stored reading
+            'successes_before_resolve' => 1,
+            'requires_network' => false,
+            'arguments' => ['warning_percent' => 85, 'error_percent' => 95, 'ignore_mounts' => []],
         ],
 
         'domain.expiration' => [
@@ -132,6 +143,7 @@ return [
             ['checker' => 'server.tcp', 'label' => 'HTTPS', 'arguments' => ['port' => 443], 'only_if' => PortIsOpen::class],
             ['checker' => 'server.ping', 'only_if' => RespondsToPing::class],
             ['checker' => 'server.versions', 'only_if' => HasVersionsEndpoint::class],
+            ['checker' => 'server.disk', 'only_if' => HasVersionsEndpoint::class],
         ],
 
         'domain' => [

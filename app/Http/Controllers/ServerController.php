@@ -3,11 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Actions\Servers\SaveServer;
+use App\Checks\CheckerRegistry;
 use App\Data\ActivityItemData;
 use App\Data\ChoiceData;
 use App\Data\ServedSiteData;
 use App\Data\ServerData;
+use App\Data\ServerFilesystemData;
 use App\Data\ServerFormData;
+use App\Data\ServerMachinePanelData;
 use App\Data\ServerRowData;
 use App\Data\ServerVersionData;
 use App\Data\ServerVersionsPanelData;
@@ -18,6 +21,7 @@ use App\Http\Requests\ServerRequest;
 use App\Jobs\AttachServerMonitors;
 use App\Models\Activity;
 use App\Models\Choice;
+use App\Models\Monitor;
 use App\Models\Server;
 use App\Models\ServerAddress;
 use App\Models\Site;
@@ -92,6 +96,7 @@ class ServerController extends Controller
         return Inertia::render('servers/Show', [
             ...MonitorProps::for($server),
             'versions' => $this->versionsPanel($server),
+            'machine' => $this->machinePanel($server),
             'incidents' => app(IncidentPresenter::class)->latestFor($server),
             'server' => ServerData::fromModel($server),
             'traffic' => $this->traffic(array_values($sites->all())),
@@ -208,6 +213,27 @@ class ServerController extends Controller
             collector_version: $server->collector_version,
             collector_latest: $kit->version(),
             collector_outdated: $kit->isOutdated($server, $rows->isNotEmpty()),
+        );
+    }
+
+    private function machinePanel(Server $server): ServerMachinePanelData
+    {
+        // Without a disk monitor, the checker's defaults colour the bars.
+        $monitor = $server->monitors()->where('checker', 'server.disk')->first() ?? (new Monitor)->forceFill(['checker' => 'server.disk']);
+        $arguments = app(CheckerRegistry::class)->settings($monitor)->arguments;
+
+        return new ServerMachinePanelData(
+            read_at: $server->machine_read_at?->toIso8601String(),
+            memory_bytes: $server->memory_bytes,
+            memory_available_bytes: $server->memory_available_bytes,
+            booted_at: $server->booted_at?->toIso8601String(),
+            reboot_required: $server->reboot_required,
+            reboot_required_since: $server->reboot_required_since?->toIso8601String(),
+            reboot_required_packages: $server->reboot_required_packages ?? [],
+            filesystems: array_values($server->filesystems()->get()->map(ServerFilesystemData::fromModel(...))->all()),
+            warning_percent: $arguments->int('warning_percent'),
+            error_percent: $arguments->int('error_percent'),
+            collector_too_old: $server->machine_read_at === null && $server->software()->exists() && ($server->collector_version ?? 1) < CollectorKit::MACHINE_FACTS_SINCE,
         );
     }
 

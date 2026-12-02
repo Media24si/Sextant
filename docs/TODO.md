@@ -249,6 +249,14 @@
 
 ---
 
+## Phase 11 — Machine facts (§11.3, §9.11)
+
+- [x] **P11.1** Collector 6 reports memory, filesystems, boot time and reboot-required; `VersionsFile` reads them leniently; `servers` machine columns and `server_filesystems` (§3.2, §3.14a); `server.rebooted` in the feed.
+- [x] **P11.2** `server.disk` checker (§9.11), default monitor with `server.versions`, claimed after each fresh file; Machine panel on the server page.
+- [ ] **P11.3** **[HUMAN]** Run the update command on every server, then `php artisan monitors:sync-defaults --checker=server.disk`.
+
+---
+
 ## Open questions (from GOAL; use the default until decided)
 
 - Readers acknowledging incidents → default: admins only.
