@@ -64,6 +64,29 @@ it('finds nginx in /usr/sbin under cron\'s minimal PATH on', function (string $i
     expect($software)->toContain(Software::Nginx);
 })->with(['ubuntu:24.04', 'debian:12'])->group('live');
 
+it('reads the MySQL version without mysqld reading option files', function () {
+    skipWithoutDocker();
+
+    // Ubuntu's AppArmor profile denies mysqld root's ~/.my.cnf, so the
+    // collector passes --no-defaults; the version must still come through.
+    $process = new Process([
+        'docker', 'run', '--rm',
+        '-v', resource_path('collector/sextant-collect.sh').':/usr/local/bin/sextant-collect:ro',
+        '-e', 'SEXTANT_DIR=/tmp/sextant',
+        'ubuntu:24.04',
+        'bash', '-c', 'apt-get update -qq >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mysql-server-core-8.0 >/dev/null && bash /usr/local/bin/sextant-collect && cat /tmp/sextant/versions.json',
+    ]);
+    $process->setTimeout(300)->run();
+
+    expect($process->isSuccessful())->toBeTrue($process->getErrorOutput());
+
+    $mysql = collect(VersionsFile::fromJson($process->getOutput())->readings)
+        ->firstWhere('software', Software::Mysql);
+
+    expect($mysql)->not->toBeNull()
+        ->and($mysql->version)->toStartWith('8.0.');
+})->group('live');
+
 it('installs, then updates, the collector, cron and versions.php on', function (string $image) {
     skipWithoutDocker();
 

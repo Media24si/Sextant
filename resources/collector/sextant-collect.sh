@@ -23,7 +23,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Bump when this script or versions.php.stub changes; servers that report an
 # older number show "Collector outdated" in Sextant (SPEC §11.8).
-SEXTANT_COLLECTOR_VERSION=6
+SEXTANT_COLLECTOR_VERSION=7
 
 # Where versions.json goes; versions.php reads it from here. The file is
 # readable by everyone (0644), so versions.php works whichever user its
@@ -180,8 +180,11 @@ php_json() {
 mysql_json() {
     local version=""
 
+    # --no-defaults (it must come first) stops mysqld from reading option
+    # files: AppArmor's mysqld profile denies root's ~/.my.cnf, and every
+    # hourly run logged a DENIED audit line for it.
     if command -v mysqld >/dev/null 2>&1; then
-        version="$(leading_version "$(mysqld --version 2>/dev/null || true)")"
+        version="$(leading_version "$(mysqld --no-defaults --version 2>/dev/null || true)")"
     fi
 
     version_object "$version" "$(first_package_version 'mysql-server-core-*')"
