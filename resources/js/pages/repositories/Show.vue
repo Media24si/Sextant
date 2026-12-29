@@ -6,6 +6,7 @@ import GithubAccessController from '@/actions/App/Http/Controllers/GithubAccessC
 import RepositoryController from '@/actions/App/Http/Controllers/RepositoryController';
 import RunChecksController from '@/actions/App/Http/Controllers/RunChecksController';
 import SiteController from '@/actions/App/Http/Controllers/SiteController';
+import AdvisoryHits from '@/components/app/AdvisoryHits.vue';
 import Breadcrumbs from '@/components/app/Breadcrumbs.vue';
 import IncidentList from '@/components/app/IncidentList.vue';
 import MonitorList from '@/components/app/MonitorList.vue';
@@ -15,11 +16,13 @@ import StatusBadge from '@/components/app/StatusBadge.vue';
 import VersionCell from '@/components/app/VersionCell.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { hasCritical } from '@/lib/advisories';
 import { formatDateTime } from '@/lib/datetime';
 
 /*
  * Repository page (SPEC §3.21, §13.6): who uses it, when its lock files were
- * last read, and every locked package with its minimum. Direct packages
+ * last read, and every locked package with its minimum and the advisories
+ * affecting it. Direct packages
  * show first; the filter reveals the rest.
  */
 type Package = App.Data.Repositories.RepositoryPackageData;
@@ -48,7 +51,7 @@ const breadcrumbs = computed(() => [
 ]);
 
 const search = ref('');
-const scope = ref<'direct' | 'all' | 'below'>('direct');
+const scope = ref<'direct' | 'all' | 'below' | 'affected'>('direct');
 
 const shown = computed(() => {
     const term = search.value.trim().toLowerCase();
@@ -57,14 +60,20 @@ const shown = computed(() => {
         .filter((item) =>
             scope.value === 'below'
                 ? item.below_minimum
-                : scope.value === 'direct'
-                  ? // Indirect packages that have a minimum are checked too, so they show here.
-                    item.direct || item.min_version !== null
-                  : true,
+                : scope.value === 'affected'
+                  ? item.advisories.length > 0
+                  : scope.value === 'direct'
+                    ? // Indirect packages that have a minimum or an advisory are checked too, so they show here.
+                      item.direct ||
+                      item.min_version !== null ||
+                      item.advisories.length > 0
+                    : true,
         )
         .filter((item) => term === '' || item.name.toLowerCase().includes(term))
         .sort(
             (a, b) =>
+                Number(b.advisories.length > 0) -
+                    Number(a.advisories.length > 0) ||
                 Number(b.below_minimum) - Number(a.below_minimum) ||
                 a.ecosystem.localeCompare(b.ecosystem) ||
                 a.name.localeCompare(b.name),
@@ -189,10 +198,13 @@ const selectClasses =
                             aria-label="Which packages"
                         >
                             <option value="direct">
-                                Direct and with a minimum
+                                Direct, with a minimum or advisory
                             </option>
                             <option value="all">All</option>
                             <option value="below">Below minimum</option>
+                            <option value="affected">
+                                Affected by an advisory
+                            </option>
                         </select>
                     </div>
                 </div>
@@ -203,6 +215,21 @@ const selectClasses =
                     From
                     {{ repository.lock_files.join(', ') || 'no lock file' }} in
                     the root of {{ repository.default_branch }}.
+                    <template v-if="repository.affected_count > 0">
+                        <span
+                            class="font-semibold"
+                            :class="
+                                hasCritical(
+                                    packages.flatMap((item) => item.advisories),
+                                )
+                                    ? 'text-status-error-fg'
+                                    : 'text-status-warning-fg'
+                            "
+                            >{{ repository.affected_count }} affected by an
+                            advisory.</span
+                        >
+                        {{ ' ' }}
+                    </template>
                     <template v-if="repository.below_count > 0">
                         <span class="font-semibold text-status-warning-fg"
                             >{{ repository.below_count }} below the
@@ -223,47 +250,64 @@ const selectClasses =
                             </tr>
                         </thead>
                         <tbody class="divide-y">
-                            <tr
+                            <template
                                 v-for="item in shown"
                                 :key="`${item.ecosystem}:${item.name}@${item.version}`"
                             >
-                                <td class="px-6 py-2 font-mono break-all">
-                                    {{ item.name }}
-                                </td>
-                                <td class="px-3 py-2">
-                                    <VersionCell
-                                        :version="item.version"
-                                        :below-minimum="item.below_minimum"
-                                    />
-                                </td>
-                                <td
-                                    class="px-3 py-2 font-mono text-muted-foreground"
+                                <tr
+                                    :class="{
+                                        'border-b-0':
+                                            item.advisories.length > 0,
+                                    }"
                                 >
-                                    {{ item.min_version ?? '—' }}
-                                    <a
-                                        v-if="
-                                            item.below_minimum && item.cve_url
-                                        "
-                                        :href="item.cve_url"
-                                        target="_blank"
-                                        rel="noopener"
-                                        class="ml-1 font-sans text-primary underline"
-                                        >CVE</a
+                                    <td class="px-6 py-2 font-mono break-all">
+                                        {{ item.name }}
+                                    </td>
+                                    <td class="px-3 py-2">
+                                        <VersionCell
+                                            :version="item.version"
+                                            :below-minimum="item.below_minimum"
+                                            :advisories="item.advisories"
+                                        />
+                                    </td>
+                                    <td
+                                        class="px-3 py-2 font-mono text-muted-foreground"
                                     >
-                                </td>
-                                <td
-                                    class="px-6 py-2 text-right whitespace-nowrap text-muted-foreground"
-                                >
-                                    {{
-                                        item.ecosystem === 'composer'
-                                            ? 'Composer'
-                                            : 'npm'
-                                    }}<template v-if="item.dev"> · dev</template
-                                    ><template v-if="!item.direct">
-                                        · indirect</template
+                                        {{ item.min_version ?? '—' }}
+                                        <a
+                                            v-if="
+                                                item.below_minimum &&
+                                                item.cve_url
+                                            "
+                                            :href="item.cve_url"
+                                            target="_blank"
+                                            rel="noopener"
+                                            class="ml-1 font-sans text-primary underline"
+                                            >CVE</a
+                                        >
+                                    </td>
+                                    <td
+                                        class="px-6 py-2 text-right whitespace-nowrap text-muted-foreground"
                                     >
-                                </td>
-                            </tr>
+                                        {{
+                                            item.ecosystem === 'composer'
+                                                ? 'Composer'
+                                                : 'npm'
+                                        }}<template v-if="item.dev">
+                                            · dev</template
+                                        ><template v-if="!item.direct">
+                                            · indirect</template
+                                        >
+                                    </td>
+                                </tr>
+                                <tr v-if="item.advisories.length > 0">
+                                    <td colspan="4" class="px-6 pb-3">
+                                        <AdvisoryHits
+                                            :advisories="item.advisories"
+                                        />
+                                    </td>
+                                </tr>
+                            </template>
                         </tbody>
                     </table>
                     <p v-else class="px-6 py-6 text-sm text-muted-foreground">

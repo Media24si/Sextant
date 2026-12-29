@@ -30,7 +30,7 @@ const page = usePage();
     >
         <PageHeader
             title="Repositories"
-            description="The code behind sites and applications, from their GitHub links. Packages in composer.lock, package-lock.json and pnpm-lock.yaml are read daily and compared with the minimum versions."
+            description="The code behind sites and applications, from their GitHub links. Packages in composer.lock, package-lock.json and pnpm-lock.yaml are read daily and compared with the minimum versions and advisories."
         />
 
         <section class="overflow-x-auto rounded-xl border bg-card">
@@ -111,6 +111,18 @@ const page = usePage();
                                         'no lock file'
                                     }}</span
                                 >
+                                <p
+                                    v-if="repository.affected_count > 0"
+                                    class="font-semibold"
+                                    :class="
+                                        repository.status === 'error'
+                                            ? 'text-status-error-fg'
+                                            : 'text-status-warning-fg'
+                                    "
+                                >
+                                    {{ repository.affected_count }} affected by
+                                    an advisory
+                                </p>
                                 <p
                                     v-if="repository.below_count > 0"
                                     class="font-semibold text-status-warning-fg"

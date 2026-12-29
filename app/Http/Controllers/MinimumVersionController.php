@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Advisories\AdvisoryPresenter;
 use App\Data\MinimumVersionRowData;
+use App\Enums\AdvisorySeverity;
 use App\Enums\Ecosystem;
 use App\Enums\Software;
+use App\Http\Requests\AdvisoryRequest;
 use App\Http\Requests\MinimumVersionRequest;
 use App\Models\MinimumVersion;
 use App\Models\RepositoryPackage;
@@ -22,7 +25,7 @@ use Inertia\Response;
  */
 class MinimumVersionController extends Controller
 {
-    public function index(MinimumVersions $minimums, RepositoryPresenter $repositories): Response
+    public function index(MinimumVersions $minimums, RepositoryPresenter $repositories, AdvisoryPresenter $advisories): Response
     {
         $readings = ServerSoftware::query()->with('server')->whereHas('server')->get();
 
@@ -36,6 +39,9 @@ class MinimumVersionController extends Controller
                 fn (Software $software): array => ['value' => $software->value, 'label' => $software->label()],
                 array_filter(Software::cases(), fn (Software $software): bool => $software->hasMinimum()),
             )),
+            'advisories' => $advisories->rows(),
+            'advisory_targets' => AdvisoryRequest::targets(),
+            'severities' => array_map(fn (AdvisorySeverity $severity): array => ['value' => $severity->value, 'label' => $severity->label()], AdvisorySeverity::cases()),
             'package_minimums' => $repositories->minimumRows(),
             'ecosystems' => array_map(fn (Ecosystem $ecosystem): array => ['value' => $ecosystem->value, 'label' => $ecosystem->label()], Ecosystem::cases()),
             // Every package name locked in a repository, direct or pulled in by another, for the name field's suggestions.

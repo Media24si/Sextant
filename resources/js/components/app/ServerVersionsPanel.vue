@@ -2,11 +2,13 @@
 import { Link, router, usePage } from '@inertiajs/vue3';
 import ServerController from '@/actions/App/Http/Controllers/ServerController';
 import ServerVersionsController from '@/actions/App/Http/Controllers/ServerVersionsController';
+import AdvisoryHits from '@/components/app/AdvisoryHits.vue';
 import RelativeTime from '@/components/app/RelativeTime.vue';
 import VersionCell from '@/components/app/VersionCell.vue';
 import VersionsInstallCommand from '@/components/app/VersionsInstallCommand.vue';
 import VersionsTestConnection from '@/components/app/VersionsTestConnection.vue';
 import { Button } from '@/components/ui/button';
+import { hasCritical } from '@/lib/advisories';
 import { formatDateTime } from '@/lib/datetime';
 
 /*
@@ -114,7 +116,13 @@ function refresh(): void {
                     v-for="version in panel.versions"
                     :key="`${version.software}:${version.branch}`"
                     :class="{
-                        'bg-status-warning-bg/40': version.below_minimum,
+                        'bg-status-error-bg/40': hasCritical(
+                            version.advisories,
+                        ),
+                        'bg-status-warning-bg/40':
+                            !hasCritical(version.advisories) &&
+                            (version.below_minimum ||
+                                version.advisories.length > 0),
                     }"
                 >
                     <td
@@ -151,6 +159,7 @@ function refresh(): void {
                             "
                             :package-version="version.package_version"
                             :below-minimum="version.below_minimum"
+                            :advisories="version.advisories"
                         />
                         <span
                             v-if="version.package_version"
@@ -179,6 +188,10 @@ function refresh(): void {
                         <span v-else class="text-muted-foreground"
                             >not set</span
                         >
+                        <AdvisoryHits
+                            class="mt-1"
+                            :advisories="version.advisories"
+                        />
                     </td>
                 </tr>
             </tbody>

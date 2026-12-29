@@ -52,6 +52,7 @@ const eventLabels: Record<string, string> = {
     opened: 'Opened',
     escalated: 'Escalated to error',
     deescalated: 'Eased to warning',
+    new_finding: 'New finding',
     acknowledged: 'Acknowledged',
     reminder: 'Reminder',
     resolved: 'Resolved',

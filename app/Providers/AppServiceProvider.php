@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Advisories\Advisories;
+use App\Models\Advisory;
 use App\Models\Application;
 use App\Models\Domain;
 use App\Models\ExternalService;
@@ -61,9 +63,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(WhoisClient::class, SocketWhoisClient::class);
         $this->app->singleton(VersionsClient::class, HttpVersionsClient::class);
         $this->app->singleton(GithubClient::class, HttpGithubClient::class);
-        // Minimums are cached per request or job.
+        // Minimums and advisories are cached per request or job.
         $this->app->scoped(MinimumVersions::class);
         $this->app->scoped(PackageMinimums::class);
+        $this->app->scoped(Advisories::class);
     }
 
     /**
@@ -105,6 +108,7 @@ class AppServiceProvider extends ServiceProvider
             'github_token' => GithubToken::class,
             'repository' => Repository::class,
             'package_minimum' => PackageMinimum::class,
+            'advisory' => Advisory::class,
         ]);
     }
 

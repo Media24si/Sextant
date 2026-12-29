@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ChoiceList;
+use App\Models\Advisory;
 use App\Models\Application;
 use App\Models\Choice;
 use App\Models\Domain;
@@ -70,6 +71,9 @@ $adminRoutes = [
     'set package minimum' => ['post', 'package-minimums.store', null],
     'change package minimum' => ['put', 'package-minimums.update', fn () => ['package_minimum' => PackageMinimum::factory()->create()]],
     'remove package minimum' => ['delete', 'package-minimums.destroy', fn () => ['package_minimum' => PackageMinimum::factory()->create()]],
+    'add advisory' => ['post', 'advisories.store', null],
+    'change advisory' => ['put', 'advisories.update', fn () => ['advisory' => Advisory::factory()->create()]],
+    'remove advisory' => ['delete', 'advisories.destroy', fn () => ['advisory' => Advisory::factory()->create()]],
     'read repository now' => ['post', 'repositories.run-checks', fn () => ['repository' => Repository::factory()->create()]],
     'generate versions token' => ['post', 'servers.versions-token', fn () => ['server' => Server::factory()->create()]],
     'copy versions install command' => ['post', 'servers.versions.install-command', fn () => ['server' => Server::factory()->create()]],

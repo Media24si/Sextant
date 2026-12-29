@@ -2,13 +2,16 @@
 
 namespace App\Checks\Server;
 
+use App\Advisories\Advisories;
 use App\Checks\Arguments;
 use App\Checks\CheckCouldNotRun;
 use App\Checks\CheckResult;
 use App\Checks\ServerChecker;
+use App\Enums\Status;
 use App\Models\Monitor;
 use App\Models\Server;
 use App\Models\ServerSoftware;
+use App\Monitoring\Findings;
 use App\Monitoring\MonitorClaimer;
 use App\Net\VersionsClient;
 use App\Support\Duration;
@@ -17,7 +20,8 @@ use App\Versions\VersionsRecorder;
 
 /**
  * `server.versions`: reads the server's versions file, stores the readings
- * and compares them with the minimums (SPEC §9.9). Anything that keeps it
+ * and compares them with the minimums and advisories (SPEC §9.9): below a
+ * minimum is a warning, a critical advisory an error. Anything that keeps it
  * from reading a fresh file is Unknown, and the last stored versions stay.
  */
 class VersionsChecker extends ServerChecker
@@ -26,6 +30,7 @@ class VersionsChecker extends ServerChecker
         private VersionsClient $client,
         private VersionsRecorder $recorder,
         private MinimumVersions $minimums,
+        private Advisories $advisories,
         private MonitorClaimer $claimer,
     ) {}
 
@@ -56,18 +61,21 @@ class VersionsChecker extends ServerChecker
 
         $rows = ServerSoftware::query()->where('server_id', $server->id)->get();
         $below = $this->minimums->below($rows);
+        $advisories = $this->advisories->findings($rows);
         $data = [
             'read_at' => $file->generatedAt->toIso8601String(),
             'below' => $below,
-            'counts' => ['readings' => $rows->count(), 'below' => count($below)],
+            'advisories' => $advisories,
+            'counts' => ['readings' => $rows->count(), 'below' => count($below), 'advisories' => count($advisories)],
         ];
 
-        if ($below === []) {
+        if ($below === [] && $advisories === []) {
             return CheckResult::ok(trans_choice('{1} 1 reading, at or above minimum|[2,*] :count readings, all at or above minimum', $rows->count()), $data);
         }
 
-        return CheckResult::warning(
-            implode('; ', array_map(fn (array $item): string => "{$item['software']} {$item['version']} < {$item['min_version']}", $below)),
+        return new CheckResult(
+            Status::worst(Advisories::status($advisories), $below === [] ? Status::Ok : Status::Warning),
+            implode('; ', [...array_map(Findings::advisory(...), $advisories), ...array_map(Findings::minimum(...), $below)]),
             $data,
         );
     }

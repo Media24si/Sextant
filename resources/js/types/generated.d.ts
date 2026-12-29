@@ -285,6 +285,7 @@ min_version: string | null,
 below_minimum: boolean,
 read_at: string,
 details: Record<string, any> | null,
+advisories: App.Data.Advisories.AdvisoryHitData[],
 };
 export type ServerVersionsPanelData = {
 configured: boolean,
@@ -381,6 +382,41 @@ export type VersionsTokenData = {
 token: string,
 last4: string,
 };
+namespace Advisories {
+export type AdvisoryHitData = {
+id: number,
+label: string,
+title: string,
+url: string | null,
+severity: App.Enums.AdvisorySeverity,
+fixed: string | null,
+};
+export type AdvisoryResourceData = {
+type: string,
+id: number,
+name: string,
+version: string,
+};
+export type AdvisoryRowData = {
+id: number,
+target: string,
+name: string | null,
+target_label: string,
+identifier: string | null,
+title: string,
+url: string | null,
+severity: App.Enums.AdvisorySeverity,
+affected: App.Data.Advisories.AffectedRangeData[],
+note: string | null,
+resources: App.Data.Advisories.AdvisoryResourceData[],
+set_by: string,
+updated_at: string,
+};
+export type AffectedRangeData = {
+range: string,
+fixed: string | null,
+};
+}
 namespace Dashboard {
 export type DashboardData = {
 totals: App.Data.Dashboard.TotalsData,
@@ -391,6 +427,7 @@ pending_count: number,
 resolved: App.Data.Dashboard.ResolvedItemData[],
 software: App.Data.Dashboard.SoftwareMinimumRowData[],
 packages: App.Data.PackageMinimumRowData[],
+advisories: App.Data.Advisories.AdvisoryRowData[],
 expiring: App.Data.Dashboard.ExpiringItemData[],
 changes: App.Data.ActivityItemData[],
 system: App.Data.Dashboard.SystemHealthData,
@@ -731,6 +768,7 @@ direct: boolean,
 min_version: string | null,
 below_minimum: boolean,
 cve_url: string | null,
+advisories: App.Data.Advisories.AdvisoryHitData[],
 };
 export type RepositoryRowData = {
 id: number,
@@ -744,6 +782,7 @@ lock_files: string[],
 read_at: string | null,
 packages_count: number,
 below_count: number,
+affected_count: number,
 used_by: App.Data.Repositories.RepositoryUserData[],
 has_token: boolean,
 token_expires_at: string | null,
@@ -769,12 +808,13 @@ via: string | null,
 }
 namespace Enums {
 export type ActivityCategory = 'status' | 'inventory' | 'detected';
+export type AdvisorySeverity = 'critical' | 'high' | 'medium' | 'low';
 export type ChoiceList = 'os' | 'backup_location';
 export type Confidence = 'detected' | 'suggested' | 'not_found';
 export type Ecosystem = 'composer' | 'npm';
 export type ExternalServiceKind = 'cdn' | 'proxy' | 'other';
 export type ImportOutcome = 'created' | 'needs_review' | 'skipped';
-export type IncidentEventType = 'opened' | 'escalated' | 'deescalated' | 'acknowledged' | 'reminder' | 'resolved';
+export type IncidentEventType = 'opened' | 'escalated' | 'deescalated' | 'new_finding' | 'acknowledged' | 'reminder' | 'resolved';
 export type IncidentResolution = 'recovered' | 'monitor_disabled' | 'monitor_deleted' | 'resource_deleted';
 export type RangeSource = 'cloudflare' | 'fastly' | 'cloudfront';
 export type SearchResultType = 'server' | 'external_service' | 'domain' | 'site' | 'application';

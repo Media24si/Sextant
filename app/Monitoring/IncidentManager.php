@@ -70,11 +70,18 @@ class IncidentManager
 
     /**
      * Another failure during an open incident (§6.2): counts, latest result,
-     * and escalation or de-escalation when the severity changes.
+     * and escalation or de-escalation when the severity changes. Something the
+     * incident didn't cover yet, such as a second advisory, notifies like a new
+     * incident would and undoes an acknowledgement, which was for the others.
      */
     public function failedAgain(Incident $incident, CheckResult $result, CarbonInterface $now): void
     {
         $previous = $incident->severity;
+        $added = Findings::added($incident->last_result['data'] ?? [], $result->data);
+
+        if ($added !== []) {
+            $incident->forceFill(['acknowledged_at' => null, 'acknowledged_by' => null]);
+        }
 
         $incident->fill([
             'last_seen_at' => $now,
@@ -84,6 +91,12 @@ class IncidentManager
             'severity' => $result->status,
             'max_severity' => Status::worst($incident->max_severity, $result->status),
         ])->save();
+
+        // An escalation already notifies, with everything found.
+        if ($added !== [] && ! ($result->status === Status::Error && $previous !== Status::Error)) {
+            $this->event($incident, IncidentEventType::NewFinding, implode('; ', $added), notify: true, at: $now);
+            $this->feed($incident, 'incident.new_finding', "{$incident->title}: also ".implode('; ', $added));
+        }
 
         if ($result->status === $previous) {
             return;

@@ -48,8 +48,7 @@ return [
             'queue' => 'checks-slow',
             'interval' => 1440,
             'failures_before_incident' => 1,   // deterministic: a version is below the minimum or it isn't
-            'successes_before_resolve' => 1,
-            'max_severity' => 'warning',
+            'successes_before_resolve' => 1,   // below a minimum is a warning, a critical advisory an error (§11.10)
             'arguments' => [],
         ],
 
@@ -117,8 +116,7 @@ return [
             'queue' => 'checks-slow',
             'interval' => 1440,
             'failures_before_incident' => 1,   // deterministic: a package is below the minimum or it isn't
-            'successes_before_resolve' => 1,
-            'max_severity' => 'warning',
+            'successes_before_resolve' => 1,   // below a minimum is a warning, a critical advisory an error (§11.10)
             'arguments' => [],
         ],
 

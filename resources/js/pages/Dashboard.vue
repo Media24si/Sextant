@@ -9,6 +9,7 @@ import RepositoryController from '@/actions/App/Http/Controllers/RepositoryContr
 import MonitorController from '@/actions/App/Http/Controllers/MonitorController';
 import ServerController from '@/actions/App/Http/Controllers/ServerController';
 import SiteController from '@/actions/App/Http/Controllers/SiteController';
+import AdvisorySeverityBadge from '@/components/app/AdvisorySeverityBadge.vue';
 import ActivityList from '@/components/app/ActivityList.vue';
 import PageHeader from '@/components/app/PageHeader.vue';
 import RelativeTime from '@/components/app/RelativeTime.vue';
@@ -37,6 +38,7 @@ const props = defineProps<{
     resolved: App.Data.Dashboard.ResolvedItemData[];
     software: App.Data.Dashboard.SoftwareMinimumRowData[];
     packages: App.Data.PackageMinimumRowData[];
+    advisories: App.Data.Advisories.AdvisoryRowData[];
     expiring: App.Data.Dashboard.ExpiringItemData[];
     changes: App.Data.ActivityItemData[];
     system: App.Data.Dashboard.SystemHealthData;
@@ -55,6 +57,7 @@ usePoll(10_000, {
         'resolved',
         'software',
         'packages',
+        'advisories',
         'expiring',
         'changes',
     ],
@@ -563,6 +566,78 @@ const belowMinimumHref = ServerController.index({
             </div>
 
             <div class="flex min-w-0 flex-col gap-6">
+                <section
+                    v-if="advisories.length > 0"
+                    class="overflow-hidden rounded-xl border bg-card"
+                    aria-labelledby="advisories"
+                >
+                    <div
+                        class="flex items-center justify-between border-b px-5 py-4"
+                    >
+                        <h2 id="advisories" class="text-lg font-semibold">
+                            Advisories affecting us
+                        </h2>
+                        <Link
+                            :href="`${MinimumVersionController.index().url}#advisories`"
+                            class="text-sm text-primary hover:underline"
+                            >{{
+                                page.props.can.manage ? 'Manage' : 'All'
+                            }}</Link
+                        >
+                    </div>
+                    <ul class="divide-y text-sm">
+                        <li
+                            v-for="row in advisories"
+                            :key="row.id"
+                            class="flex flex-col gap-1 px-5 py-3"
+                        >
+                            <span class="flex flex-wrap items-center gap-2">
+                                <AdvisorySeverityBadge
+                                    :severity="row.severity"
+                                />
+                                <span
+                                    class="font-medium"
+                                    :class="{ 'font-mono': row.name }"
+                                    >{{ row.name ?? row.target_label }}</span
+                                >
+                                <a
+                                    v-if="row.url"
+                                    :href="row.url"
+                                    target="_blank"
+                                    rel="noopener"
+                                    class="text-primary underline"
+                                    >{{ row.identifier ?? 'Advisory' }}</a
+                                >
+                                <span v-else>{{ row.identifier }}</span>
+                            </span>
+                            <span>{{ row.title }}</span>
+                            <span class="flex flex-wrap gap-x-3">
+                                <Link
+                                    v-for="resource in row.resources"
+                                    :key="`${resource.id}@${resource.version}`"
+                                    :href="
+                                        resource.type === 'server'
+                                            ? ServerController.show(resource.id)
+                                            : RepositoryController.show(
+                                                  resource.id,
+                                              )
+                                    "
+                                    class="hover:underline"
+                                    :class="
+                                        row.severity === 'critical'
+                                            ? 'text-status-error-fg'
+                                            : 'text-status-warning-fg'
+                                    "
+                                    >{{ resource.name }}
+                                    <span class="font-mono">{{
+                                        resource.version
+                                    }}</span></Link
+                                >
+                            </span>
+                        </li>
+                    </ul>
+                </section>
+
                 <section
                     v-if="software.length > 0"
                     class="overflow-hidden rounded-xl border bg-card"

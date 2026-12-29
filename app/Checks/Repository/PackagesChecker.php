@@ -2,12 +2,15 @@
 
 namespace App\Checks\Repository;
 
+use App\Advisories\Advisories;
 use App\Checks\Arguments;
 use App\Checks\CheckCouldNotRun;
 use App\Checks\CheckResult;
 use App\Checks\RepositoryChecker;
+use App\Enums\Status;
 use App\Models\GithubToken;
 use App\Models\Repository;
+use App\Monitoring\Findings;
 use App\Net\GithubClient;
 use App\Packages\LockFiles\InvalidLockFile;
 use App\Packages\LockFiles\LockFiles;
@@ -18,7 +21,8 @@ use App\Support\Duration;
 /**
  * `repository.packages`: reads the lock files in the root of the default
  * branch with the owner's read-only token, stores the locked versions and
- * compares them with the package minimums (SPEC §9.10, §11.9). Anything that
+ * compares them with the package minimums and advisories (SPEC §9.10, §11.9,
+ * §11.10); a critical advisory is an error, the rest a warning. Anything that
  * keeps it from reading them is Unknown, and the last stored packages stay.
  * A token about to expire is a warning: an expired one would leave every
  * repository of its owner Unknown, which never notifies.
@@ -29,6 +33,7 @@ class PackagesChecker extends RepositoryChecker
         private GithubClient $client,
         private PackagesRecorder $recorder,
         private PackageMinimums $minimums,
+        private Advisories $advisories,
     ) {}
 
     public static function name(): string
@@ -74,15 +79,18 @@ class PackagesChecker extends RepositoryChecker
 
         $packages = $repository->packages()->get();
         $below = $this->minimums->below($packages);
+        $advisories = $this->advisories->findings($packages);
         $warnings = [
-            ...array_map(fn (array $item): string => "{$item['software']} {$item['version']} < {$item['min_version']}", $below),
+            ...array_map(Findings::advisory(...), $advisories),
+            ...array_map(Findings::minimum(...), $below),
             ...$this->expiryWarning($token),
         ];
         $data = [
             'read_at' => now()->toIso8601String(),
             'lock_files' => $lockFiles,
             'below' => $below,
-            'counts' => ['packages' => $packages->count(), 'below' => count($below)],
+            'advisories' => $advisories,
+            'counts' => ['packages' => $packages->count(), 'below' => count($below), 'advisories' => count($advisories)],
         ];
 
         $message = $lockFiles === []
@@ -91,7 +99,7 @@ class PackagesChecker extends RepositoryChecker
 
         return $warnings === []
             ? CheckResult::ok($message, $data)
-            : CheckResult::warning(implode('; ', $warnings), $data);
+            : new CheckResult(Status::worst(Advisories::status($advisories), Status::Warning), implode('; ', $warnings), $data);
     }
 
     /**

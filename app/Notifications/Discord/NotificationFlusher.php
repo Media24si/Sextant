@@ -160,7 +160,7 @@ class NotificationFlusher
         /** @var Model&Monitorable $root */
         $root = ($parent ?? $event->incident)->monitorable;
         $kind = match ($event->type) {
-            IncidentEventType::Opened, IncidentEventType::Escalated, IncidentEventType::Deescalated => 'problem',
+            IncidentEventType::Opened, IncidentEventType::Escalated, IncidentEventType::Deescalated, IncidentEventType::NewFinding => 'problem',
             IncidentEventType::Resolved => 'recovery',
             IncidentEventType::Acknowledged => 'acknowledged',
             IncidentEventType::Reminder => 'reminder',
