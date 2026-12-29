@@ -84,7 +84,7 @@ A domain can also be added with several subdomains at once, and a list of URLs c
 - **Minimum safe versions**: after a CVE, an admin sets the lowest safe version per software (per branch for PHP), with a link to the CVE. Servers below it turn orange (Warning), appear under current issues and are posted to Discord as a warning. Upgrading clears it at the next read.
 - Every server we monitor runs PHP. Windows servers can't run the bash collector, so their versions stay empty in v1.
 - **Application packages** (added 2026-11-23): Sextant reads `composer.lock`, `package-lock.json` and `pnpm-lock.yaml` from the GitHub repositories that sites and applications link to, with one read-only token per GitHub owner (fine-grained, Contents: Read-only, only the linked repositories). After a CVE, an admin sets the lowest safe version of a package per major or minor line (e.g. `laravel/framework` 12.13, 13.39; `vite` 8.1.7, 8.2.5, 8.3.7); repositories below it, and the applications and sites using them, show it, and Discord gets a warning, exactly as for server software.
-- **Advisories** (added 2026-12-29): beside a minimum, an admin can add any number of CVEs or advisories per package or software, each with the exact versions it affects (e.g. `>= 4.3.2, < 4.4.14`, or a range per major) and the version that fixes each. A critical one turns what it affects red (Error), the others orange. A new one during an open incident notifies again.
+- **Advisories** (added 2026-12-29): beside a minimum, an admin can add any number of CVEs or advisories per package or software, each with the exact versions it affects (e.g. `>= 4.3.2, < 4.4.14`, or a range per major) and the version that fixes each. A critical one turns what it affects red (Error), the others orange. A new one during an open incident notifies again. A GitHub advisory link fills in the form.
 
 ### 6. Monitoring
 
@@ -162,7 +162,7 @@ All thresholds are defaults and can be changed per monitor.
 
 - Server metrics: CPU, services, containers, and history of any metric (v1 reads software versions plus the current memory, disks, boot time and reboot-required flag, and warns when a disk fills up)
 - Checking that backups actually run (v1 records only where they are stored)
-- Automatic matching of software or package versions against CVE databases (v1 has manual minimum versions and advisories)
+- Automatic matching of software or package versions against CVE databases (v1 has manual minimum versions and advisories; importing one from its GitHub link is on an admin's request)
 - Checking from more than one location
 - A public status page
 - Multiple teams or per-resource permissions (v1 has two roles: admin and reader)
@@ -231,7 +231,7 @@ All thresholds are defaults and can be changed per monitor.
 | 18 | Database | MySQL 9.7 LTS (already in use); no switch to PostgreSQL | 2026-11-20 |
 | 19 | One app, many hostnames | An application groups sites; each hostname stays a site with its own domain and checks. Import accepts nginx `server_name` lines. App-level checks stay after v1 | 2026-11-21 |
 | 20 | Server metrics in v1? | Only what an hourly collector reads cheaply: memory, filesystems, boot time and Debian's reboot-required flag (collector 6), current values only. `server.disk` warns at 85 % and errors at 95 % full. CPU, services, containers and history stay after v1 | 2026-12-02 |
-| 21 | Several CVEs per package | Advisories beside the minimums, with exact affected ranges; critical ones are an Error | 2026-12-29 |
+| 21 | Several CVEs per package | Advisories beside the minimums, with exact affected ranges; critical ones are an Error; import from a GitHub link | 2026-12-29 |
 
 ## Open questions
 

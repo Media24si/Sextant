@@ -2,9 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Advisories\AdvisoryImporter;
+use App\Checks\CheckCouldNotRun;
 use App\Http\Requests\AdvisoryRequest;
 use App\Models\Advisory;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 /**
@@ -36,6 +41,18 @@ class AdvisoryController extends Controller
         $advisory->delete();
 
         return $this->done("Advisory for {$advisory->targetLabel()} removed.");
+    }
+
+    /** What a GitHub advisory says, to fill in the form with. Saves nothing. */
+    public function import(Request $request, AdvisoryImporter $importer): JsonResponse
+    {
+        $request->validate(['link' => ['required', 'string', 'max:255']], ['link.required' => 'Paste a GitHub advisory link.']);
+
+        try {
+            return response()->json($importer->draft((string) $request->input('link')));
+        } catch (CheckCouldNotRun $exception) {
+            throw ValidationException::withMessages(['link' => $exception->getMessage()]);
+        }
     }
 
     private function checking(Advisory $advisory): string

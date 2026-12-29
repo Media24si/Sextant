@@ -2,6 +2,7 @@
 
 namespace Tests;
 
+use App\Net\Fake\FakeAdvisoryClient;
 use App\Net\Fake\FakeDnsResolver;
 use App\Net\Fake\FakeGithubClient;
 use App\Net\Fake\FakeHttpProbe;
@@ -38,6 +39,7 @@ abstract class TestCase extends BaseTestCase
         FakeWhoisClient::install();
         FakeVersionsClient::install();
         FakeGithubClient::install();
+        FakeAdvisoryClient::install();
         Http::preventStrayRequests();
         Storage::fake();
     }

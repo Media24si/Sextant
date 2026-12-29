@@ -94,6 +94,7 @@ Route::middleware('auth')->group(function () {
         Route::post('package-minimums', [PackageMinimumController::class, 'store'])->name('package-minimums.store');
         Route::put('package-minimums/{package_minimum}', [PackageMinimumController::class, 'update'])->name('package-minimums.update');
         Route::delete('package-minimums/{package_minimum}', [PackageMinimumController::class, 'destroy'])->name('package-minimums.destroy');
+        Route::post('advisories/import', [AdvisoryController::class, 'import'])->name('advisories.import');
         Route::post('advisories', [AdvisoryController::class, 'store'])->name('advisories.store');
         Route::put('advisories/{advisory}', [AdvisoryController::class, 'update'])->name('advisories.update');
         Route::delete('advisories/{advisory}', [AdvisoryController::class, 'destroy'])->name('advisories.destroy');

@@ -19,6 +19,7 @@ use App\Models\ServerSoftware;
 use App\Models\Site;
 use App\Models\User;
 use App\Monitoring\IncidentManager;
+use App\Net\AdvisoryClient;
 use App\Net\GithubClient;
 use App\Net\VersionsClient;
 use App\Notifications\Discord\NotificationFlusher;
@@ -312,3 +313,75 @@ it('shows what an advisory affects on every page', function () {
     $this->get(route('sites.show', $site))
         ->assertInertia(fn (Assert $page) => $page->has('repository.watched', 1)->where('repository.watched.0.name', 'livewire/livewire')->where('repository.watched.0.below_minimum', false));
 });
+
+/** @return array<string, mixed> as GitHub's API returns GHSA-g3hc-697w-wm82 */
+function githubAdvisory(array $changes = []): array
+{
+    return array_replace([
+        'ghsa_id' => 'GHSA-g3hc-697w-wm82',
+        'cve_id' => 'CVE-2026-81887',
+        'html_url' => 'https://github.com/advisories/GHSA-g3hc-697w-wm82',
+        'summary' => 'Livewire DOM-based cross-site scripting during client-side state handling',
+        'severity' => 'medium',
+        'withdrawn_at' => null,
+        'vulnerabilities' => [
+            ['package' => ['ecosystem' => 'composer', 'name' => 'livewire/livewire'], 'vulnerable_version_range' => '>= 3.0.0-beta.1, <= 3.8.2', 'patched_versions' => '>=3.8.3'],
+            ['package' => ['ecosystem' => 'composer', 'name' => 'livewire/livewire'], 'vulnerable_version_range' => '>= 4.0.0-beta.1, <= 4.3.3', 'patched_versions' => '>=4.3.4'],
+        ],
+    ], $changes);
+}
+
+it('imports a GitHub advisory into the form without saving it', function (string $link, ?string $owner, string $url) {
+    $client = app(AdvisoryClient::class)->respond(githubAdvisory());
+
+    $this->actingAs($this->admin)->postJson(route('advisories.import'), ['link' => $link])
+        ->assertOk()
+        ->assertExactJson([
+            'identifier' => 'CVE-2026-81887',
+            'title' => 'Livewire DOM-based cross-site scripting during client-side state handling',
+            'url' => $url,
+            'severity' => 'medium',
+            'packages' => [[
+                'ecosystem' => 'composer',
+                'name' => 'livewire/livewire',
+                'used' => false,
+                'affected' => [
+                    ['range' => '>= 3.0.0-beta.1, <= 3.8.2', 'fixed' => '3.8.3'],
+                    ['range' => '>= 4.0.0-beta.1, <= 4.3.3', 'fixed' => '4.3.4'],
+                ],
+            ]],
+        ]);
+
+    expect($client->requests)->toBe([['id' => 'GHSA-g3hc-697w-wm82', 'owner' => $owner, 'repository' => $owner]])
+        ->and(Advisory::query()->count())->toBe(0);
+})->with([
+    'repository page' => ['https://github.com/livewire/livewire/security/advisories/GHSA-g3hc-697w-wm82', 'livewire', 'https://github.com/livewire/livewire/security/advisories/GHSA-g3hc-697w-wm82'],
+    'database page' => ['https://github.com/advisories/GHSA-g3hc-697w-wm82?tab=x', null, 'https://github.com/advisories/GHSA-g3hc-697w-wm82'],
+    'bare id' => [' ghsa-G3HC-697w-wm82 ', null, 'https://github.com/advisories/GHSA-g3hc-697w-wm82'],
+]);
+
+it('offers every tracked package of an advisory, those in use first', function () {
+    RepositoryPackage::query()->create(['repository_id' => Repository::factory()->create()->id, 'ecosystem' => 'npm', 'name' => 'axios', 'version' => '1.7.9', 'dev' => false, 'direct' => true]);
+    $package = fn (string $ecosystem, string $name): array => ['package' => ['ecosystem' => $ecosystem, 'name' => $name], 'vulnerable_version_range' => '< 2', 'first_patched_version' => null];
+    app(AdvisoryClient::class)->respond(githubAdvisory(['cve_id' => null, 'severity' => 'unknown', 'vulnerabilities' => [$package('composer', 'Acme/Axios'), $package('pip', 'axios'), $package('npm', 'axios')]]));
+
+    $this->actingAs($this->admin)->postJson(route('advisories.import'), ['link' => 'GHSA-g3hc-697w-wm82'])
+        ->assertJsonPath('identifier', 'GHSA-g3hc-697w-wm82')
+        ->assertJsonPath('severity', null)
+        ->assertJsonPath('packages.0', ['ecosystem' => 'npm', 'name' => 'axios', 'used' => true, 'affected' => [['range' => '< 2', 'fixed' => null]]])
+        ->assertJsonPath('packages.1.name', 'acme/axios')
+        ->assertJsonCount(2, 'packages');
+});
+
+it('explains why an advisory can\'t be imported', function (string $link, array $changes, string $message) {
+    app(AdvisoryClient::class)->respond(githubAdvisory($changes));
+
+    $this->actingAs($this->admin)->postJson(route('advisories.import'), ['link' => $link])
+        ->assertJsonValidationErrors(['link' => $message]);
+})->with([
+    'another site' => ['https://evil.example/advisories/GHSA-g3hc-697w-wm82', [], 'Paste a GitHub advisory link'],
+    'another page' => ['https://github.com/livewire/livewire', [], 'Paste a GitHub advisory link'],
+    'unknown' => ['GHSA-2222-2222-2222', [], 'Advisory not found on GitHub.'],
+    'withdrawn' => ['GHSA-g3hc-697w-wm82', ['withdrawn_at' => '2024-02-13T00:06:36Z'], 'GitHub withdrew this advisory.'],
+    'nothing tracked' => ['GHSA-g3hc-697w-wm82', ['vulnerabilities' => [['package' => ['ecosystem' => 'pip', 'name' => 'django']]]], 'This advisory is for no Composer or npm package.'],
+]);

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Link, router, useForm, usePage } from '@inertiajs/vue3';
+import { Link, router, useForm, useHttp, usePage } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import AdvisoryController from '@/actions/App/Http/Controllers/AdvisoryController';
 import RepositoryController from '@/actions/App/Http/Controllers/RepositoryController';
@@ -24,9 +24,11 @@ import { formatDate } from '@/lib/datetime';
 /*
  * Advisories on the Minimum versions page (SPEC §11.10, §13.6): any number
  * per package or software, each with the exact ranges it affects and the
- * version that fixes each.
+ * version that fixes each. "Fill in from GitHub" reads a GitHub advisory
+ * into the form; nothing is saved until the admin does.
  */
 type Row = App.Data.Advisories.AdvisoryRowData;
+type Draft = App.Data.Advisories.AdvisoryDraftData;
 
 const props = defineProps<{
     advisories: Row[];
@@ -62,8 +64,15 @@ const isPackage = computed(
         false,
 );
 
+const importer = useHttp<{ link: string }, Draft>({ link: '' });
+const draft = ref<Draft | null>(null);
+const draftPackage = ref(0);
+
 function show(values: ReturnType<typeof blank>, row: Row | null): void {
     editing.value = row;
+    draft.value = null;
+    importer.reset();
+    importer.clearErrors();
     form.defaults(values);
     form.reset();
     form.clearErrors();
@@ -87,6 +96,40 @@ function edit(row: Row): void {
         },
         row,
     );
+}
+
+async function fillIn(): Promise<void> {
+    draft.value = null;
+
+    try {
+        draft.value = await importer.post(AdvisoryController.import().url);
+    } catch {
+        return;
+    }
+
+    form.identifier = draft.value.identifier;
+    form.title = draft.value.title;
+    form.url = draft.value.url;
+    form.severity = draft.value.severity ?? '';
+    form.clearErrors();
+    choosePackage(0);
+}
+
+/** An advisory can cover several packages; each is saved as its own. */
+function choosePackage(index: number): void {
+    const chosen = draft.value?.packages[index];
+
+    if (!chosen) {
+        return;
+    }
+
+    draftPackage.value = index;
+    form.target = chosen.ecosystem;
+    form.name = chosen.name;
+    form.affected = chosen.affected.map((entry) => ({
+        range: entry.range,
+        fixed: entry.fixed ?? '',
+    }));
 }
 
 function submit(): void {
@@ -146,7 +189,7 @@ const fieldClasses =
         <EmptyState
             v-if="advisories.length === 0"
             title="No advisories"
-            description="Add one with the versions it affects, e.g. >= 4.3.2, < 4.4.14."
+            description="Paste a GitHub advisory link to add one, or enter the affected versions, e.g. >= 4.3.2, < 4.4.14."
         />
         <table v-else class="w-full text-sm">
             <thead class="text-left text-muted-foreground">
@@ -275,6 +318,67 @@ const fieldClasses =
                     away.</DialogDescription
                 >
             </DialogHeader>
+
+            <form
+                v-if="!editing"
+                class="grid gap-2 rounded-lg border bg-muted/40 p-4"
+                novalidate
+                @submit.prevent="fillIn"
+            >
+                <label for="advisory-link" class="text-sm font-medium"
+                    >Fill in from GitHub</label
+                >
+                <div class="flex gap-2">
+                    <Input
+                        id="advisory-link"
+                        v-model="importer.link"
+                        type="url"
+                        placeholder="https://github.com/livewire/livewire/security/advisories/GHSA-…"
+                        :aria-invalid="!!importer.errors.link"
+                    />
+                    <Button
+                        type="submit"
+                        variant="outline"
+                        :disabled="
+                            importer.processing || importer.link.trim() === ''
+                        "
+                        >{{
+                            importer.processing ? 'Reading…' : 'Fill in'
+                        }}</Button
+                    >
+                </div>
+                <InputError :message="importer.errors.link" />
+                <div
+                    v-if="draft && draft.packages.length > 1"
+                    class="grid gap-1 text-sm"
+                >
+                    <label for="advisory-package"
+                        >It covers {{ draft.packages.length }} packages. Each is
+                        added on its own:</label
+                    >
+                    <select
+                        id="advisory-package"
+                        :value="draftPackage"
+                        :class="fieldClasses"
+                        @change="
+                            choosePackage(
+                                Number(
+                                    ($event.target as HTMLSelectElement).value,
+                                ),
+                            )
+                        "
+                    >
+                        <option
+                            v-for="(item, index) in draft.packages"
+                            :key="`${item.ecosystem}:${item.name}`"
+                            :value="index"
+                        >
+                            {{ item.name }} ({{ item.ecosystem
+                            }}{{ item.used ? ', in use' : '' }})
+                        </option>
+                    </select>
+                </div>
+            </form>
 
             <form
                 id="advisory-form"

@@ -16,12 +16,14 @@ use App\Models\Repository;
 use App\Models\Server;
 use App\Models\Site;
 use App\Models\User;
+use App\Net\AdvisoryClient;
 use App\Net\DnsResolver;
 use App\Net\GithubClient;
 use App\Net\HttpProbe;
 use App\Net\PingProbe;
 use App\Net\RdapClient;
 use App\Net\Real\GuzzleHttpProbe;
+use App\Net\Real\HttpAdvisoryClient;
 use App\Net\Real\HttpGithubClient;
 use App\Net\Real\HttpVersionsClient;
 use App\Net\Real\IanaRdapClient;
@@ -63,6 +65,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(WhoisClient::class, SocketWhoisClient::class);
         $this->app->singleton(VersionsClient::class, HttpVersionsClient::class);
         $this->app->singleton(GithubClient::class, HttpGithubClient::class);
+        $this->app->singleton(AdvisoryClient::class, HttpAdvisoryClient::class);
         // Minimums and advisories are cached per request or job.
         $this->app->scoped(MinimumVersions::class);
         $this->app->scoped(PackageMinimums::class);
