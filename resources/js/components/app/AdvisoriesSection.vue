@@ -64,6 +64,10 @@ const isPackage = computed(
         false,
 );
 
+// Not inline: vue-tsc 3.3 loses the template's types after a `//` in a static attribute.
+const linkPlaceholder =
+    'https://github.com/livewire/livewire/security/advisories/GHSA-…';
+
 const importer = useHttp<{ link: string }, Draft>({ link: '' });
 const draft = ref<Draft | null>(null);
 const draftPackage = ref(0);
@@ -333,7 +337,7 @@ const fieldClasses =
                         id="advisory-link"
                         v-model="importer.link"
                         type="url"
-                        placeholder="https://github.com/livewire/livewire/security/advisories/GHSA-…"
+                        :placeholder="linkPlaceholder"
                         :aria-invalid="!!importer.errors.link"
                     />
                     <Button
