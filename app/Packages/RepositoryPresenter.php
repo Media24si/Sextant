@@ -2,6 +2,7 @@
 
 namespace App\Packages;
 
+use App\Advisories\Advisories;
 use App\Data\PackageMinimumRowData;
 use App\Data\Repositories\RepositoryPackageData;
 use App\Data\Repositories\RepositoryRowData;
@@ -18,7 +19,7 @@ use Illuminate\Support\Collection;
 /** Turns repositories into what the Repositories, application and site pages show (SPEC §13.6). */
 class RepositoryPresenter
 {
-    public function __construct(private PackageMinimums $minimums) {}
+    public function __construct(private PackageMinimums $minimums, private Advisories $advisories) {}
 
     /**
      * @param  Collection<int, Repository>  $repositories  with `packages_count`
@@ -28,13 +29,16 @@ class RepositoryPresenter
     {
         $usage = $this->usage($repositories);
         $tokens = GithubToken::query()->get()->keyBy(fn (GithubToken $token): string => strtolower($token->owner));
-        $below = $this->minimums->watched(array_values($repositories->map(fn (Repository $repository): int => $repository->id)->all()))
+        $ids = array_values($repositories->map(fn (Repository $repository): int => $repository->id)->all());
+        $affected = $this->advisories->packages($ids)->countBy('repository_id');
+        $below = $this->minimums->watched($ids)
             ->filter(fn (RepositoryPackage $package): bool => $this->minimums->isBelow($package))
             ->countBy('repository_id');
 
         return array_values($repositories->map(fn (Repository $repository): RepositoryRowData => RepositoryRowData::fromModel(
             $repository,
             (int) $below->get($repository->id, 0),
+            (int) $affected->get($repository->id, 0),
             $usage[$repository->id] ?? [],
             $tokens->get(strtolower($repository->owner)),
         ))->all());
@@ -62,15 +66,21 @@ class RepositoryPresenter
     }
 
     /**
-     * Packages that have a minimum, below first, then by name.
+     * Packages that have a minimum or that an advisory affects: affected
+     * first, then below, then by name.
      *
      * @return list<RepositoryPackageData>
      */
     public function watched(Repository $repository): array
     {
         return array_values($this->minimums->watched([$repository->id])
+            ->merge($this->advisories->packages([$repository->id]))
             ->map(fn (RepositoryPackage $package): RepositoryPackageData => RepositoryPackageData::fromModel($package, $this->minimums))
-            ->sortBy([['below_minimum', 'desc'], ['name', 'asc']])
+            ->sortBy([
+                fn (RepositoryPackageData $a, RepositoryPackageData $b): int => ($b->advisories !== []) <=> ($a->advisories !== []),
+                ['below_minimum', 'desc'],
+                ['name', 'asc'],
+            ])
             ->values()
             ->all());
     }

@@ -9,6 +9,7 @@ use App\Models\Incident;
 use App\Models\IncidentEvent;
 use App\Models\Server;
 use App\Models\Site;
+use App\Monitoring\Findings;
 use App\Support\Duration;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
@@ -58,7 +59,7 @@ class EmbedBuilder
         }
 
         if (in_array($lead->checker, ['server.versions', 'repository.packages'], true)) {
-            $lines = [...$lines, ...$this->belowMinimum($lead)];
+            $lines = [...$lines, ...$this->advisories($lead), ...$this->belowMinimum($lead)];
         }
 
         return [
@@ -87,6 +88,12 @@ class EmbedBuilder
         foreach ($own as $incident) {
             $escalated = $events->contains(fn (IncidentEvent $event): bool => $event->incident_id === $incident->id && $event->type === IncidentEventType::Escalated);
             $lines[] = ($own->count() > 1 ? "**{$incident->title}**: " : '').$incident->message.($escalated ? ' (escalated)' : '');
+
+            foreach ($events as $event) {
+                if ($event->incident_id === $incident->id && $event->type === IncidentEventType::NewFinding) {
+                    $lines[] = "**New:** {$event->message}";
+                }
+            }
         }
 
         $lines[] = "Started {$this->time($lead->opened_at)} · {$this->duration($lead->opened_at, $now)}";
@@ -210,8 +217,28 @@ class EmbedBuilder
                 continue;
             }
 
-            $line = '• '.($item['software'] ?? '?').' '.($item['version'] ?? '?').' < '.($item['min_version'] ?? '?');
+            $line = '• '.Findings::minimum($item);
             $lines[] = is_string($item['cve_url'] ?? null) ? "{$line} ([CVE]({$item['cve_url']}))" : $line;
+        }
+
+        return $lines;
+    }
+
+    /**
+     * `server.versions` and `repository.packages`: each advisory that affects
+     * something, worst first, with its link and title (§12.1).
+     *
+     * @return list<string>
+     */
+    private function advisories(Incident $incident): array
+    {
+        $lines = [];
+
+        foreach ((array) ($incident->last_result['data']['advisories'] ?? []) as $item) {
+            if (is_array($item)) {
+                $link = is_string($item['url'] ?? null) ? " [Advisory]({$item['url']})" : '';
+                $lines[] = '• '.Findings::advisory($item).' — '.($item['title'] ?? '').$link;
+            }
         }
 
         return $lines;

@@ -352,6 +352,11 @@ Found 2026-11-23:
 - [x] Package minimums (2026-11-23, asked for by the team) go against GOAL's "Not in v1: application checks". Decision: v1 reads packages locked on a repository's default branch (not deployed versions) and compares them with manual minimums per major; automatic CVE matching stays out. GOAL updated.
 - [x] §11.5 kept two OS values (the admin's choice and `os_reported`) and showed both when they differed. Decision: a reporting server has one OS — the recorder sets `os_choice_id` to the matching `os` entry (adding one when none matches), and the form locks the choice while the endpoint reports.
 
+Found 2026-12-29:
+
+- [x] One minimum with one CVE link per package or software couldn't hold several CVEs, nor say which versions each affects: a minimum of `4.4.14` for Livewire also flagged 3.8.3, which that advisory doesn't affect. Decision: `advisories` (§3.24, §11.10) beside the minimums, which stay for "nothing older than this". Critical advisories are an Error, so `server.versions` and `repository.packages` lost their `max_severity: warning`.
+- [x] A second problem found during an open `server.versions` or `repository.packages` incident only changed its message: nothing was sent, and an acknowledgement kept hiding it. Decision: a `new_finding` event that notifies and clears the acknowledgement (§6.3).
+
 ## Out of scope for v1 (don't build)
 
 Server metrics or agents, checking that backups run, automatic CVE matching, multiple probe locations, public status page, teams or per-resource permissions, application checks (health endpoints, deployed versions), mobile apps, CDN-bypass origin checks, checks of external services, serving paths longer than front + backend, on-call/escalation policies, maintenance windows beyond "mute until", uptime/SLA reports, software versions on Windows (GOAL "Not in v1").

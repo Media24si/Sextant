@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Advisories\AdvisoryPresenter;
 use App\Dashboard\DashboardBuilder;
 use App\Packages\RepositoryPresenter;
 use Inertia\Inertia;
@@ -13,7 +14,7 @@ use Inertia\Response;
  */
 class DashboardController extends Controller
 {
-    public function __invoke(DashboardBuilder $dashboard, RepositoryPresenter $repositories): Response
+    public function __invoke(DashboardBuilder $dashboard, RepositoryPresenter $repositories, AdvisoryPresenter $advisories): Response
     {
         return Inertia::render('Dashboard', [
             'totals' => fn () => $dashboard->totals(),
@@ -24,6 +25,7 @@ class DashboardController extends Controller
             'resolved' => fn () => $dashboard->resolved(),
             'software' => fn () => $dashboard->software(),
             'packages' => fn () => $repositories->minimumRows(),
+            'advisories' => fn () => $advisories->active(),
             'expiring' => fn () => $dashboard->expiring(),
             'changes' => fn () => $dashboard->changes(),
             'system' => fn () => $dashboard->system(),

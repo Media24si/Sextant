@@ -5,6 +5,7 @@ import MinimumVersionController from '@/actions/App/Http/Controllers/MinimumVers
 import PackageMinimumController from '@/actions/App/Http/Controllers/PackageMinimumController';
 import RepositoryController from '@/actions/App/Http/Controllers/RepositoryController';
 import ServerController from '@/actions/App/Http/Controllers/ServerController';
+import AdvisoriesSection from '@/components/app/AdvisoriesSection.vue';
 import ConfirmDialog from '@/components/app/ConfirmDialog.vue';
 import EmptyState from '@/components/app/EmptyState.vue';
 import FormField from '@/components/app/FormField.vue';
@@ -25,7 +26,8 @@ import { formatDate } from '@/lib/datetime';
  * Minimum versions (SPEC §13.6, §11.6): the lowest safe upstream versions of
  * each software, one per branch. A reading is compared with the version of
  * the nearest listed branch at or below its own; a branch older than every
- * listed one is below. Below it, a server's versions check warns.
+ * listed one is below. Below it, a server's versions check warns. Advisories,
+ * with exact affected ranges, have their own section (§11.10).
  */
 type Row = App.Data.MinimumVersionRowData;
 
@@ -37,6 +39,9 @@ const props = defineProps<{
     package_minimums: PackageRow[];
     ecosystems: { value: App.Enums.Ecosystem; label: string }[];
     package_names: string[];
+    advisories: App.Data.Advisories.AdvisoryRowData[];
+    advisory_targets: { value: string; label: string; package: boolean }[];
+    severities: { value: App.Enums.AdvisorySeverity; label: string }[];
 }>();
 
 const page = usePage();
@@ -426,6 +431,13 @@ const fieldClasses =
                 </tbody>
             </table>
         </section>
+
+        <AdvisoriesSection
+            :advisories="advisories"
+            :targets="advisory_targets"
+            :severities="severities"
+            :package-names="package_names"
+        />
 
         <Dialog v-model:open="packageOpen">
             <DialogContent class="sm:max-w-lg">

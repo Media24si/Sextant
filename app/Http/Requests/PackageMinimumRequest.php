@@ -52,9 +52,7 @@ class PackageMinimumRequest extends FormRequest
                 'required',
                 'string',
                 'max:214',
-                $this->input('ecosystem') === Ecosystem::Composer->value
-                    ? 'regex:/^[a-z0-9]([_.-]?[a-z0-9]+)*\/[a-z0-9](([_.]|-{1,2})?[a-z0-9]+)*$/'
-                    : 'regex:/^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/i',
+                'regex:'.$this->ecosystem()->namePattern(),
                 Rule::unique('package_minimums', 'name')
                     ->where('ecosystem', (string) $this->input('ecosystem'))
                     ->ignore($minimum instanceof PackageMinimum ? $minimum : null),
@@ -105,15 +103,18 @@ class PackageMinimumRequest extends FormRequest
         }
     }
 
+    private function ecosystem(): Ecosystem
+    {
+        return Ecosystem::tryFrom((string) $this->input('ecosystem')) ?? Ecosystem::Npm;
+    }
+
     /**
      * @return array<string, string>
      */
     public function messages(): array
     {
         return [
-            'name.regex' => $this->input('ecosystem') === Ecosystem::Composer->value
-                ? 'Enter the package as vendor/name, e.g. laravel/framework.'
-                : 'Enter the npm package name, e.g. axios or @inertiajs/vue3.',
+            'name.regex' => $this->ecosystem()->nameHint(),
             'name.unique' => 'This package already has a minimum; change that one instead.',
             'min_versions.required' => 'Enter at least one version, e.g. 12.13.',
             'min_versions.max' => 'Enter at most 20 versions.',

@@ -27,6 +27,8 @@ class RepositoryRowData extends Data
         public ?string $read_at,
         public int $packages_count,
         public int $below_count,
+        /** Locked package versions an advisory affects. */
+        public int $affected_count,
         /** @var list<RepositoryUserData> */
         public array $used_by,
         public bool $has_token,
@@ -37,7 +39,7 @@ class RepositoryRowData extends Data
     /**
      * @param  list<RepositoryUserData>  $usedBy
      */
-    public static function fromModel(Repository $repository, int $belowCount, array $usedBy, ?GithubToken $token): self
+    public static function fromModel(Repository $repository, int $belowCount, int $affectedCount, array $usedBy, ?GithubToken $token): self
     {
         return new self(
             id: $repository->id,
@@ -51,6 +53,7 @@ class RepositoryRowData extends Data
             read_at: $repository->read_at?->toIso8601String(),
             packages_count: (int) $repository->getAttribute('packages_count'),
             below_count: $belowCount,
+            affected_count: $affectedCount,
             used_by: $usedBy,
             has_token: $token !== null,
             token_expires_at: $token?->expires_at?->toIso8601String(),

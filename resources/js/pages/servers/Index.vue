@@ -19,6 +19,7 @@ const props = defineProps<
             all: number;
             problems: number;
             below_minimum: number;
+            advisories: number;
             no_backup: number;
             collector_outdated: number;
             deleted: number;
@@ -34,8 +35,8 @@ const mono = (text: string | null) =>
         : h('span', { class: 'text-muted-foreground' }, '—');
 
 /*
- * Version columns (SPEC §11.6, §13.6): orange when below the minimum, the
- * package version on hover. PHP lists every branch. "not configured" when the
+ * Version columns (SPEC §11.6, §13.6): orange when below the minimum, red
+ * when a critical advisory affects it, the package version on hover. PHP lists every branch. "not configured" when the
  * server has no versions endpoint (§11.7).
  */
 const versionColumn = (
@@ -67,6 +68,7 @@ const versionColumn = (
                     version: version.version,
                     packageVersion: version.package_version,
                     belowMinimum: version.below_minimum,
+                    advisories: version.advisories,
                 }),
             ),
         );
@@ -159,6 +161,11 @@ const chips = computed<TableFilterChip[]>(() => [
         count: props.counts.below_minimum,
     },
     {
+        label: 'Known advisory',
+        value: 'advisories',
+        count: props.counts.advisories,
+    },
+    {
         label: 'No backup location',
         value: 'no_backup',
         count: props.counts.no_backup,
@@ -186,7 +193,7 @@ const chips = computed<TableFilterChip[]>(() => [
     >
         <PageHeader
             title="Servers"
-            :description="`${counts.all} ${counts.all === 1 ? 'server' : 'servers'} · orange versions are below the minimum`"
+            :description="`${counts.all} ${counts.all === 1 ? 'server' : 'servers'} · orange versions are below the minimum or have a known advisory, red ones a critical one`"
         >
             <template v-if="page.props.can.manage" #actions>
                 <Button as-child>
@@ -217,8 +224,9 @@ const chips = computed<TableFilterChip[]>(() => [
 
         <p class="text-[13px] text-muted-foreground">
             Orange "None set" means no backup location is ticked. Orange
-            versions are below the minimum; hover for the package version, which
-            may carry a backported fix.
+            versions are below the minimum or have a known advisory, red ones a
+            critical advisory; hover for the package version, which may carry a
+            backported fix.
         </p>
     </div>
 </template>

@@ -115,6 +115,7 @@ Morph map, enforced with `Relation::enforceMorphMap()`:
     'monitor'          => Monitor::class,
     'incident'         => Incident::class,
     'minimum_version'  => MinimumVersion::class,
+    'advisory'         => Advisory::class,
     'user'             => User::class,
 ]
 ```
@@ -313,7 +314,7 @@ The incident's timeline and the **notification outbox** (§12.1).
 | Column | Type | Notes |
 |---|---|---|
 | `incident_id` | FK → incidents, cascade | |
-| `type` | varchar(20) | `opened`, `escalated`, `deescalated`, `acknowledged`, `reminder`, `resolved` |
+| `type` | varchar(20) | `opened`, `escalated`, `deescalated`, `new_finding`, `acknowledged`, `reminder`, `resolved` |
 | `severity` | varchar(10) | Severity at the time of the event |
 | `message` | varchar(1000) | |
 | `user_id` | FK → users, null | For acknowledgements |
@@ -487,6 +488,23 @@ Unique `(repository_id, ecosystem, name, version)`: npm can lock several version
 | `note` | varchar(255) null | |
 | `set_by` | FK → users | |
 
+### 3.24 `advisories`
+
+Any number per package or software, beside its minimum (§11.10).
+
+| Column | Type | Notes |
+|---|---|---|
+| `software` | varchar(20) null | For server software; null for a package |
+| `ecosystem`, `name` | varchar null | For a package; null for server software |
+| `identifier` | varchar(50) null | CVE or GHSA number; once per package or software (validated) |
+| `title` | varchar(255) | |
+| `url` | varchar(255) null | |
+| `severity` | varchar(10) | `low`, `medium`, `high`, `critical` |
+| `affected` | json | One entry per range: `[{"range": ">= 3.0.0-beta.1, <= 3.8.2", "fixed": "3.8.3"}, …]`; `fixed` null while there is no fix |
+| `note` | varchar(255) null | |
+| `set_by` | FK → users | |
+| timestamps | | |
+
 ---
 
 ## 4. Checkers and the registry
@@ -617,7 +635,6 @@ return [
             'interval' => 1440,
             'failures_before_incident' => 1,   // deterministic: a version is below the minimum or it isn't
             'successes_before_resolve' => 1,
-            'max_severity' => 'warning',
             'arguments' => [],
         ],
 
@@ -904,6 +921,7 @@ Unknown results neither extend nor break a streak: "fail, unknown, fail" counts 
 | Open | Insert the incident; the unique `open_monitor_id` rejects a duplicate | `opened` (yes) |
 | Escalate (warning → error) | `severity = error`, `max_severity = error` | `escalated` (yes) |
 | De-escalate (error → warning) | `severity = warning` | `deescalated` (no) |
+| New finding: the result has an advisory or minimum the last one hadn't (§11.10) | `acknowledged_at` and `acknowledged_by` cleared | `new_finding` (yes); none when it escalates at the same time, which already notifies |
 | Acknowledge (admin) | `acknowledged_at`, `acknowledged_by`; stops reminders | `acknowledged` (yes) |
 | Reminder (sweep) | `last_notified_at` updated | `reminder` (yes) |
 | Resolve | `resolved_at`, `resolution` | `resolved` (yes) |
@@ -923,6 +941,7 @@ Each action also writes a `status` entry to the change feed. Incidents are resol
 | Resource restored | Its monitors get `next_run_at = now()` |
 | Site's serving path changed | Its `site.path` monitor gets `next_run_at = now()` |
 | Minimum version set, changed or removed | Every enabled `server.versions` monitor is claimed for an immediate run |
+| Advisory added, changed or removed | Every enabled `server.versions` (software) or `repository.packages` (package) monitor is claimed for an immediate run |
 
 ### 6.5 Server outages: dependency checks and grouping
 
@@ -995,8 +1014,8 @@ Software versions are compared per row by `VersionsRecorder` (§11.5), not throu
 
 | Category | Types |
 |---|---|
-| `status` | `incident.opened`, `incident.escalated`, `incident.deescalated`, `incident.acknowledged`, `incident.resolved` |
-| `inventory` | `{server,external_service,domain,site,application}.{created,updated,deleted,restored}`, `server.address_added`, `server.address_removed`, `server.backup_locations_changed`, `server.versions_token_rotated`, `site.path_changed`, `monitor.{created,updated,deleted,enabled,disabled,muted,unmuted}`, `minimum_version.{set,changed,removed}`, `package_minimum.{set,changed,removed}`, `github_token.{set,replaced,removed}`, `user.{created,deleted,role_changed}` |
+| `status` | `incident.opened`, `incident.escalated`, `incident.deescalated`, `incident.new_finding`, `incident.acknowledged`, `incident.resolved` |
+| `inventory` | `{server,external_service,domain,site,application}.{created,updated,deleted,restored}`, `server.address_added`, `server.address_removed`, `server.backup_locations_changed`, `server.versions_token_rotated`, `site.path_changed`, `monitor.{created,updated,deleted,enabled,disabled,muted,unmuted}`, `minimum_version.{set,changed,removed}`, `package_minimum.{set,changed,removed}`, `advisory.{added,changed,removed}`, `github_token.{set,replaced,removed}`, `user.{created,deleted,role_changed}` |
 | `detected` | `site.dns_changed`, `site.front_detected_changed`, `certificate.renewed`, `certificate.issuer_changed`, `domain.renewed`, `domain.registrar_changed`, `domain.nameservers_changed`, `redirect.target_changed`, `software.upgraded`, `software.downgraded`, `software.installed`, `software.removed`, `server.os_changed` |
 
 ---
@@ -1114,30 +1133,30 @@ Checks that DNS still points at the first step of the site's serving path.
 
 See §11 for the collector and endpoint.
 
-- **Arguments**: none. `max_severity: warning`, `failures_before_incident: 1`, interval 1440. Attached only to servers with `versions_url` and a token.
+- **Arguments**: none. `failures_before_incident: 1`, interval 1440. Attached only to servers with `versions_url` and a token.
 - **Logic**:
   1. `VersionsClient::fetch($server->versions_url, $server->versions_token)`.
   2. Validate the file (§11.3). Any HTTP error, timeout, 401, invalid JSON or unsupported schema → `CheckCouldNotRun` with a precise message (`Token rejected (401)`, `Endpoint timed out`, `Invalid versions file: …`).
   3. If `generated_at` is older than `sextant.versions.stale_hours` (26) → `CheckCouldNotRun("Collector last ran 3 days ago")`.
   4. `VersionsRecorder` writes `server_software`, `servers.os_reported`, machine facts and change-feed entries (§11.5).
-  5. Compare with `minimum_versions` (§11.6).
+  5. Compare with `minimum_versions` (§11.6) and `advisories` (§11.10).
   6. A file with machine facts claims the server's enabled `server.disk` monitor now (§9.11).
-- **Results**: Warning listing every item below its minimum, e.g. `PHP 8.2.20 < 8.2.26; nginx 1.24.0 < 1.26.2`; OK `6 readings, all at or above minimum`.
-- **Data**: `read_at`, `below` (list of `{software, branch, version, min_version, cve_url}`), `counts`.
+- **Results**: Warning listing every item below its minimum, e.g. `PHP 8.2.20 < 8.2.26; nginx 1.24.0 < 1.26.2`, and every advisory affecting one, e.g. `PHP 8.2 8.2.20: CVE-2026-1 (high, fixed in 8.2.26)`; Error when one of those is critical; OK `6 readings, all at or above minimum`.
+- **Data**: `read_at`, `below` (list of `{software, branch, version, min_version, cve_url}`), `advisories` (list of `{software, branch, version, advisory_id, advisory, title, severity, url, fixed}`, worst first), `counts`.
 - Unknown results keep the last stored versions, so the UI shows them with their age (GOAL §5).
 
 ### 9.10 `repository.packages` — Packages
 
 See §11.9.
 
-- **Arguments**: none. `max_severity: warning`, `failures_before_incident: 1`, interval 1440, queue `checks-slow`. Default monitor of every repository.
+- **Arguments**: none. `failures_before_incident: 1`, interval 1440, queue `checks-slow`. Default monitor of every repository.
 - **Logic**:
   1. The owner's token (`github_tokens`); none → `CheckCouldNotRun("No GitHub token for media24: add one under Settings → GitHub access")`.
   2. `GithubClient::repository()` (default branch, token expiry), then `rootFiles()`.
   3. Each supported lock file in the root (`sextant.github.lock_files`: `composer.lock`, `package-lock.json`, `pnpm-lock.yaml`) is downloaded and parsed, with its manifest (`composer.json`, `package.json`) when present. 401, 403, 404, rate limits, timeouts, oversized or invalid files → `CheckCouldNotRun` with a precise message.
   4. `PackagesRecorder` replaces the repository's `repository_packages`.
-  5. Compare with `package_minimums` (§11.9).
-- **Results**: Warning listing every package below its minimum, e.g. `laravel/framework v12.9.1 < 12.13; axios 1.7.9 < 1.8.2`, and `GitHub token for media24 expires in 5 d` within `sextant.github.expiry_warning_days` (14) of expiry, because an expired token would leave every repository of the owner Unknown, which never notifies. OK `312 packages from composer.lock, package-lock.json, all at or above minimum`, or `No lock file in the root of main`.
+  5. Compare with `package_minimums` (§11.9) and `advisories` (§11.10).
+- **Results**: Warning listing every package below its minimum, e.g. `laravel/framework v12.9.1 < 12.13; axios 1.7.9 < 1.8.2`, and every advisory affecting one, e.g. `livewire/livewire v4.3.3: GHSA-cj62-77f8-5j8p (critical, fixed in 4.4.14)` (Error when critical), and `GitHub token for media24 expires in 5 d` within `sextant.github.expiry_warning_days` (14) of expiry, because an expired token would leave every repository of the owner Unknown, which never notifies. OK `312 packages from composer.lock, package-lock.json, all at or above minimum`, or `No lock file in the root of main`.
 - **Data**: `read_at`, `lock_files`, `below` (same shape as §9.9), `counts`.
 - Unknown results keep the last stored packages.
 
@@ -1412,6 +1431,16 @@ Sextant reads the lock files of the repositories that sites and applications lin
 - **Package minimums** live on the Minimum versions page under Packages: ecosystem, package name (suggestions from every package seen), versions one per release line (two on the same line, or `8.13` with `8.3.7`, are refused), CVE link, note. Setting, changing or removing one claims an immediate run of every enabled `repository.packages` monitor (§6.4).
 - **Pages.** Repositories list and repository page (§13.6); a Packages card on application and site pages with the repository's status, read time and only the packages that have a minimum (direct or indirect, marked), below first; Packages vs minimum on the dashboard; packages below minimum in Discord with the CVE link (§12.1).
 
+### 11.10 Advisories
+
+A minimum says "nothing older than this". An advisory says exactly which versions one vulnerability affects. A package or piece of software can have one minimum and any number of advisories; a version can be below the first, affected by any of the second, or both.
+
+- **Ranges.** Written as GitHub does: `>= 4.3.2, < 4.4.14`, with `>=`, `>`, `<=`, `<` or `=`, at most one lower and one upper version per range, and one range per row. An advisory affects a version that is in any of its ranges. `=` with a second bound is refused with "Did you mean >=?", because copying an advisory through Markdown or chat eats a leading `>`. A "fixed in" version that is still in its own range is refused.
+- **Comparison.** Packages compare exactly, pre-releases included: `4.0.0-beta.1` < `4.0.0-beta.2` < `4.0.0-RC1` < `4.0.0` (minimums drop the suffix, §11.9). Missing parts are zeros (`13.39` = `13.39.0`). Branches such as `dev-main` are never affected. Server software compares by its normalised upstream version (§11.6), so a range can't name a letter release such as OpenSSL `1.1.1w`.
+- **Severity.** `low`, `medium`, `high`, `critical`, as on GitHub. An affected version makes the check a Warning, or an Error when an advisory is critical, with the reminders errors get (§6.3). A version below its minimum stays a Warning.
+- **New findings.** One incident covers everything a check finds. When a later result has an advisory (or a minimum) the last one hadn't, the incident gets a `new_finding` event that notifies, and loses its acknowledgement, which was for the others. Updating to a version the same advisory still affects is not new.
+- **Where.** Advisories section on the Minimum versions page; "Advisories affecting us" on the dashboard; the affected versions on server, repository, application and site pages, with each advisory and its fix; "Known advisory" filter on Servers; Discord (§12.1).
+
 ## 12. Notifications and self-monitoring
 
 ### 12.1 Discord
@@ -1437,7 +1466,7 @@ Sextant reads the lock files of the repositories that sites and applications lin
 | Acknowledged | `👀 {user} acknowledged svet24.si — HTTP` | `#757575` |
 | Reminder | `⏰ Still failing: svet24.si — HTTP (4 h)` | Severity colour |
 
-- **Description**: the result message, start time in Europe/Ljubljana and duration. For a server group, the affected sites (up to 10, then "+N more"), each with its serving path. For `server.versions`, each item below minimum with its CVE link.
+- **Description**: the result message, start time in Europe/Ljubljana and duration. For a server group, the affected sites (up to 10, then "+N more"), each with its serving path. For `server.versions` and `repository.packages`, each advisory with its severity, fix, title and link, then each item below minimum with its CVE link. A new finding during an open incident is also named after **New:**.
 - A server's resolution embed summarises children: `21 of 23 sites recovered; still failing: a.si, b.si`.
 - Each embed's `url` links to the incident page. Footer `Sextant`.
 
@@ -1554,8 +1583,8 @@ Shared components in `resources/js/components/app`:
 
 | Page | Contents |
 |---|---|
-| **Dashboard** | Totals (servers, domains, sites, servers below minimum); Current issues (grouped, Acknowledge for admins, recovering and acknowledged markers); Recently resolved; Software vs minimum; Expiring in 60 days; Recent changes; footer with system health and pending count. Polls (§13.7) |
-| **Servers** | Status, name + hostname, primary IP, OS, sites served, backups ("None set" in orange), kernel, nginx, PHP (all branches), MySQL, OpenSSL (`VersionCell`). Filters: All, Problems, Below minimum, No backup location |
+| **Dashboard** | Totals (servers, domains, sites, servers below minimum); Current issues (grouped, Acknowledge for admins, recovering and acknowledged markers); Recently resolved; Advisories affecting us; Software vs minimum; Expiring in 60 days; Recent changes; footer with system health and pending count. Polls (§13.7) |
+| **Servers** | Status, name + hostname, primary IP, OS, sites served, backups ("None set" in orange), kernel, nginx, PHP (all branches), MySQL, OpenSSL (`VersionCell`). Filters: All, Problems, Below minimum, Known advisory, No backup location |
 | **Server page** | Header (status, hostname, all IPs, provider, OS, backup locations, actions); "How traffic reaches {server}" (sites grouped by front service or direct); Sites served (with paths); Software versions (installed, package, minimum, read time, Refresh, endpoint URL, masked token, downloads, install instructions, Test connection); Machine (memory, up since, reboot required with packages, one usage bar per filesystem coloured at the `server.disk` thresholds; the update command below collector 6), with RAM and root disk size in the header; Monitors; Incidents and changes (own and its sites') |
 | **Add / edit server** | Basics (name, hostname, provider, OS select from the `os` list); Backups stored on (checkboxes from `backup_location`); IP addresses (primary radio); Software versions setup (generate token, download two files, install commands, endpoint URL, Test connection; Windows note); Checks (what will be probed); summary panel |
 | **Domains** | Expandable rows: domain, subdomain count with failing/warning counts, expiry with days, registrar, status. Expanded: nameservers and each site with description, repo link, `ServingPath`, last result, status; "Add site on {domain}" link. Search filter; Expand/Collapse all |
@@ -1571,16 +1600,16 @@ Shared components in `resources/js/components/app`:
 | **Monitors** | Global list (filters: checker, status, enabled, muted, pending); monitor drawer with effective settings, state, last 100 runs; form with `MonitorArgumentsForm` |
 | **Incidents** | List (filters: open / acknowledged / resolved, severity, resource type, server, checker) and incident page (timeline, children, first/last result, links) |
 | **Activity** | Feed with filters: category, type, resource, server, user |
-| **Minimum versions** | Software, branch, minimum, CVE link, note, servers below (count + names), set by, date; then Packages: package, ecosystem, minimum per release line, CVE link, note, repositories below (§11.9) |
-| **Repositories** | Repository with status, used by (applications and sites), package count with lock files, packages below minimum, read time; "No GitHub token" when the owner has none |
-| **Repository page** | Name, GitHub link, default branch, read time, token expiry; packages (find, Direct and with a minimum / All / Below minimum) with locked version, minimum and kind; used by; monitors; incidents; action: Read now (admins) |
+| **Minimum versions** | Software, branch, minimum, CVE link, note, servers below (count + names), set by, date; then Packages: package, ecosystem, minimum per release line, CVE link, note, repositories below (§11.9); then Advisories: package or software, severity, number, title, affected ranges, fixed in, servers or repositories affected (§11.10) |
+| **Repositories** | Repository with status, used by (applications and sites), package count with lock files, packages below minimum and affected by an advisory, read time; "No GitHub token" when the owner has none |
+| **Repository page** | Name, GitHub link, default branch, read time, token expiry; packages (find, Direct, with a minimum or advisory / All / Below minimum / Affected by an advisory) with locked version, minimum, advisories and kind; used by; monitors; incidents; action: Read now (admins) |
 | **GitHub access** (admins) | How to create a read-only token; each owner of a linked repository with its repositories and token (masked, expiry, last Test); add, replace, remove, Test |
 | **Lists** | OS and backup location lists: add, rename, reorder; delete when unused |
 | **Users** | Name, email, role, created; invite/create, change role, delete. An admin can't demote or delete themselves if they are the last admin |
 
 ### 13.7 Live updates
 
-- **Dashboard**: `usePoll(10_000, { only: ['totals', 'issues', 'muted', 'pending_count', 'resolved', 'software', 'expiring', 'changes', 'system'] })`.
+- **Dashboard**: `usePoll(10_000, { only: ['totals', 'issues', 'muted', 'pending_count', 'resolved', 'software', 'advisories', 'expiring', 'changes', 'system'] })`.
 - **Server, site and incident pages**: poll `monitors`, `incidents` and `activity` every 10 s.
 - **Lists**: no polling; a "Refresh" button.
 - Acknowledge, Run checks and Refresh use `router.post()` and reload the affected props.
@@ -1597,6 +1626,7 @@ interface DashboardProps {
   pending_count: number
   resolved: ResolvedItem[]      // root incidents resolved in the last 24 h, max 20
   software: SoftwareMinimumRow[]
+  advisories: AdvisoryRow[]     // those affecting something now, worst first (§11.10)
   expiring: ExpiringItem[]      // certificates and domains within 60 days
   changes: ActivityItem[]       // latest 50
   system: { last_dispatch_at: string | null; stale_monitors: number; network_healthy: boolean | null }

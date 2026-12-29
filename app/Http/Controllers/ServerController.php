@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Actions\Servers\SaveServer;
+use App\Advisories\Advisories;
 use App\Checks\CheckerRegistry;
 use App\Data\ActivityItemData;
 use App\Data\ChoiceData;
@@ -53,13 +54,15 @@ class ServerController extends Controller
     public function index(Request $request): Response
     {
         $below = app(MinimumVersions::class)->serverIdsBelow();
+        $affected = app(Advisories::class)->serverIds();
         $latest = app(CollectorKit::class)->version();
         $query = QueryBuilder::for(Server::query()->with(['primaryAddress', 'os', 'backupLocations', 'software'])->withCount('sites'), $request)
             ->allowedFilters(
-                AllowedFilter::callback('show', function (Builder $query, mixed $value) use ($below, $latest): void {
+                AllowedFilter::callback('show', function (Builder $query, mixed $value) use ($below, $affected, $latest): void {
                     match ($value) {
                         'problems' => $query->whereIn('status', [Status::Warning, Status::Error]),
                         'below_minimum' => $query->whereKey($below),
+                        'advisories' => $query->whereKey($affected),
                         'no_backup' => $query->doesntHave('backupLocations'),
                         'collector_outdated' => $query->whereIn('servers.id', Server::query()->collectorOutdated($latest)->select('servers.id')),
                         'deleted' => $query->withoutGlobalScope(SoftDeletingScope::class)->whereNotNull('servers.deleted_at'),
@@ -76,6 +79,7 @@ class ServerController extends Controller
                 'all' => Server::query()->count(),
                 'problems' => Server::query()->whereIn('status', [Status::Warning, Status::Error])->count(),
                 'below_minimum' => count($below),
+                'advisories' => count($affected),
                 'no_backup' => Server::query()->doesntHave('backupLocations')->count(),
                 'collector_outdated' => Server::query()->collectorOutdated($latest)->count(),
                 'deleted' => Server::onlyTrashed()->count(),

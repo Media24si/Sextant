@@ -3,6 +3,7 @@
 namespace App\Data\Dashboard;
 
 use App\Data\ActivityItemData;
+use App\Data\Advisories\AdvisoryRowData;
 use App\Data\PackageMinimumRowData;
 use Spatie\LaravelData\Data;
 
@@ -24,6 +25,8 @@ class DashboardData extends Data
         public array $software,
         /** @var list<PackageMinimumRowData> */
         public array $packages,
+        /** @var list<AdvisoryRowData> those affecting something now */
+        public array $advisories,
         /** @var list<ExpiringItemData> */
         public array $expiring,
         /** @var list<ActivityItemData> */

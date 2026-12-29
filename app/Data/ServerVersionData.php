@@ -2,11 +2,12 @@
 
 namespace App\Data;
 
+use App\Data\Advisories\AdvisoryHitData;
 use App\Models\ServerSoftware;
 use App\Versions\MinimumVersions;
 use Spatie\LaravelData\Data;
 
-/** One software version on a server, against its minimum (SPEC §11.6, §13.6). */
+/** One software version on a server, against its minimum and the advisories (SPEC §11.6, §11.10, §13.6). */
 class ServerVersionData extends Data
 {
     public function __construct(
@@ -22,6 +23,8 @@ class ServerVersionData extends Data
         public string $read_at,
         /** @var array<string, mixed>|null e.g. {"cli": true, "fpm": true} or the OS name */
         public ?array $details,
+        /** @var list<AdvisoryHitData> worst first */
+        public array $advisories,
     ) {}
 
     public static function fromModel(ServerSoftware $row): self
@@ -38,6 +41,7 @@ class ServerVersionData extends Data
             below_minimum: $minimums->isBelow($row),
             read_at: $row->read_at->toIso8601String(),
             details: $row->details,
+            advisories: AdvisoryHitData::listFor($row),
         );
     }
 }

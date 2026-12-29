@@ -20,6 +20,7 @@ class ResourceUrl
             'minimum_version' => route('minimum-versions.index', [], false),
             'github_token' => route('github-access.index', [], false),
             'package_minimum' => route('minimum-versions.index', [], false),
+            'advisory' => route('minimum-versions.index', [], false).'#advisories',
             default => null,
         };
     }

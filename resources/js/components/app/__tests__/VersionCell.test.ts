@@ -30,6 +30,32 @@ describe('VersionCell', () => {
         expect(wrapper.find('.sr-only').text()).toBe('(below minimum)');
     });
 
+    it('is orange when an advisory affects it and red when a critical one does', () => {
+        const advisory = (
+            severity: App.Enums.AdvisorySeverity,
+        ): App.Data.Advisories.AdvisoryHitData => ({
+            id: 1,
+            label: 'CVE-2026-81887',
+            title: 'Cross-site scripting',
+            url: null,
+            severity,
+            fixed: '4.3.4',
+        });
+        const cell = (severity: App.Enums.AdvisorySeverity) =>
+            mount(VersionCell, {
+                props: { version: 'v4.3.3', advisories: [advisory(severity)] },
+            });
+
+        expect(cell('high').classes()).toContain('text-orange-700');
+        expect(cell('critical').classes()).toContain('text-status-error-fg');
+        expect(cell('critical').attributes('title')).toBe(
+            'Affected by CVE-2026-81887',
+        );
+        expect(cell('critical').find('.sr-only').text()).toBe(
+            '(affected by an advisory)',
+        );
+    });
+
     it('shows a placeholder when there is no version', () => {
         expect(mount(VersionCell, { props: { version: null } }).text()).toBe(
             '—',
