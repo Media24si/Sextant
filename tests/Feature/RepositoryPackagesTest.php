@@ -188,7 +188,8 @@ it('says so when there is no lock file', function () {
 });
 
 it('warns before the owner\'s token expires and remembers when', function () {
-    $expires = now()->addDays(5)->startOfSecond()->toImmutable();
+    $this->freezeSecond();
+    $expires = now()->addDays(5)->toImmutable();
     $repository = svet24(fixtureFiles(['composer.lock']), new GithubRepository('main', false, $expires));
 
     RunMonitor::dispatchSync(packagesMonitor($repository)->id);
