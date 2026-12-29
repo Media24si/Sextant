@@ -71,6 +71,7 @@ $adminRoutes = [
     'set package minimum' => ['post', 'package-minimums.store', null],
     'change package minimum' => ['put', 'package-minimums.update', fn () => ['package_minimum' => PackageMinimum::factory()->create()]],
     'remove package minimum' => ['delete', 'package-minimums.destroy', fn () => ['package_minimum' => PackageMinimum::factory()->create()]],
+    'import advisory' => ['post', 'advisories.import', null],
     'add advisory' => ['post', 'advisories.store', null],
     'change advisory' => ['put', 'advisories.update', fn () => ['advisory' => Advisory::factory()->create()]],
     'remove advisory' => ['delete', 'advisories.destroy', fn () => ['advisory' => Advisory::factory()->create()]],

@@ -26,4 +26,12 @@ enum AdvisorySeverity: string
     {
         return (int) array_search($this, self::cases(), true);
     }
+
+    /** GitHub's API says `medium` where its pages say "Moderate"; null when it says neither. */
+    public static function fromGithub(?string $severity): ?self
+    {
+        $severity = strtolower((string) $severity);
+
+        return self::tryFrom($severity === 'moderate' ? 'medium' : $severity);
+    }
 }

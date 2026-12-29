@@ -383,6 +383,19 @@ token: string,
 last4: string,
 };
 namespace Advisories {
+export type AdvisoryDraftData = {
+identifier: string,
+title: string,
+url: string,
+severity: App.Enums.AdvisorySeverity | null,
+packages: App.Data.Advisories.AdvisoryDraftPackageData[],
+};
+export type AdvisoryDraftPackageData = {
+ecosystem: App.Enums.Ecosystem,
+name: string,
+used: boolean,
+affected: App.Data.Advisories.AffectedRangeData[],
+};
 export type AdvisoryHitData = {
 id: number,
 label: string,
